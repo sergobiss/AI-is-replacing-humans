@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ИИ-анализатор профессий и калькулятор рынка труда (2026–2035)</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <div class="page-wrapper">
+    <!-- Шапка и форма поиска -->
+    <header class="hero">
+      <div class="container">
+        <div class="hero__meta">
+          <span class="meta-tag">Рынок труда РФ · 2026–2035</span>
+          <span class="meta-tag">Методология WEF · ILO · McKinsey · OECD</span>
+        </div>
+
+        <h1 class="hero__title">ИИ-анализатор профессий</h1>
+        <p class="hero__subtitle">
+          Введите любую должность или грейд — система оценит рыночную зарплату,
+          индекс риска автоматизации, разложит задачи на «ИИ vs Человек» и рассчитает экономику штата.
+        </p>
+
+        <form id="search-form" class="search-form" novalidate>
+          <label for="job-input" class="visually-hidden">Название профессии или должности</label>
+          <div class="search-box">
+            <input
+              id="job-input"
+              class="search-input"
+              type="text"
+              name="job"
+              placeholder="Например: Бухгалтер, Junior Frontend-разработчик, Сварщик…"
+              autocomplete="off"
+              maxlength="100"
+              required
+            >
+            <button id="search-submit" class="btn btn--primary" type="submit">
+              Анализировать
+            </button>
+          </div>
+        </form>
+
+        <div id="example-chips" class="example-chips" aria-label="Примеры профессий">
+          <span class="example-chips__label">Примеры:</span>
+          <button type="button" class="chip-btn" data-example-job="Бухгалтер">Бухгалтер</button>
+          <button type="button" class="chip-btn" data-example-job="Junior Frontend-разработчик">Junior Frontend</button>
+          <button type="button" class="chip-btn" data-example-job="Менеджер маркетплейсов">Менеджер маркетплейсов</button>
+          <button type="button" class="chip-btn" data-example-job="Сварщик">Сварщик</button>
+          <button type="button" class="chip-btn" data-example-job="Врач-хирург">Врач-хирург</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <div class="container">
+        <!-- Состояние загрузки -->
+        <section id="loading-state" class="status-card status-card--loading" aria-live="polite" hidden>
+          <div class="spinner" aria-hidden="true"></div>
+          <p id="loading-status-text" class="status-card__text">
+            Проверяем и нормализуем название профессии…
+          </p>
+        </section>
+
+        <!-- Состояние ошибки / невалидного ввода -->
+        <section id="error-state" class="status-card status-card--error" role="alert" hidden>
+          <div class="error-content">
+            <h2 id="error-title" class="status-card__title">Ошибка анализа</h2>
+            <p id="error-message" class="status-card__text"></p>
+          </div>
+          <button id="retry-btn" class="btn btn--secondary" type="button">
+            Повторить запрос
+          </button>
+        </section>
+
+        <!-- Контейнер результатов (все 5 модулей) -->
+        <div id="results-container" class="dashboard" hidden>
+          <!-- МОДУЛЬ 1 и 2: Карточка профессии, ЗП, риск и прогноз -->
+          <section class="panel overview-panel" aria-labelledby="job-title">
+            <div class="overview-header">
+              <div class="overview-identity">
+                <div class="identity-badges">
+                  <span id="job-industry" class="pill-tag"></span>
+                  <span id="job-grade" class="pill-tag pill-tag--outline"></span>
+                  <span id="analysis-source-badge" class="source-badge" hidden></span>
+                </div>
+                <h2 id="job-title" class="job-title"></h2>
+              </div>
+              <button id="refresh-btn" class="btn btn--ghost" type="button" title="Пересчитать заново без кэша">
+                Обновить расчёт
+              </button>
+            </div>
+
+            <div class="metrics-grid">
+              <!-- Зарплатная вилка -->
+              <div class="metric-box">
+                <div class="metric-box__head">
+                  <h3 class="metric-label">Рыночная зарплата (РФ, 2026)</h3>
+                  <span id="salary-format" class="metric-sublabel"></span>
+                </div>
+                <div class="salary-tiers">
+                  <div class="salary-tier">
+                    <span class="salary-tier__label">Минимум</span>
+                    <strong id="salary-min" class="salary-tier__value"></strong>
+                  </div>
+                  <div class="salary-tier salary-tier--median">
+                    <span class="salary-tier__label">Медиана</span>
+                    <strong id="salary-median" class="salary-tier__value"></strong>
+                  </div>
+                  <div class="salary-tier">
+                    <span class="salary-tier__label">Максимум</span>
+                    <strong id="salary-max" class="salary-tier__value"></strong>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Индекс риска замены -->
+              <div class="metric-box">
+                <div class="metric-box__head">
+                  <h3 class="metric-label">Индекс риска автоматизации</h3>
+                  <span id="risk-scenario-tag" class="scenario-badge"></span>
+                </div>
+                <div class="risk-meter">
+                  <div class="risk-meter__value-row">
+                    <strong id="risk-percent" class="risk-percent"></strong>
+                    <span class="risk-scale-hint">шкала 5% — 95%</span>
+                  </div>
+                  <div class="progress-track">
+                    <div
+                      id="risk-bar-fill"
+                      class="risk-bar-fill"
+                      role="progressbar"
+                      aria-valuemin="0"
+                      aria-valuemax="100"
+                      aria-valuenow="0"
+                    ></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Прогноз 2026–2035 -->
+            <div class="forecast-box">
+              <h3 class="metric-label">Прогноз трансформации (2026–2035)</h3>
+              <p id="forecast-text" class="forecast-text"></p>
+            </div>
+          </section>
+
+          <!-- МОДУЛЬ 3: Декомпозиция рабочих задач (ИИ vs Человек) -->
+          <section class="panel" aria-labelledby="tasks-heading">
+            <div class="panel-header">
+              <h2 id="tasks-heading" class="panel-title">Декомпозиция рабочих задач</h2>
+              <p class="panel-subtitle">Разделение операций по принципу автоматизации и зоны ответственности</p>
+            </div>
+
+            <div class="tasks-grid">
+              <div class="tasks-column">
+                <h3 class="tasks-column__title tasks-column__title--ai">
+                  Что забирает или ускоряет ИИ
+                </h3>
+                <ul id="ai-tasks-list" class="tasks-list"></ul>
+              </div>
+
+              <div class="tasks-column">
+                <h3 class="tasks-column__title tasks-column__title--human">
+                  Где критически нужен человек
+                </h3>
+                <ul id="human-tasks-list" class="tasks-list"></ul>
+              </div>
+            </div>
+          </section>
+
+          <!-- МОДУЛЬ 4: Интерактивный калькулятор затрат (Сотрудник vs ИИ) -->
+          <section class="panel" aria-labelledby="calc-heading">
+            <div class="panel-header panel-header--row">
+              <div>
+                <h2 id="calc-heading" class="panel-title">Калькулятор затрат: штат vs ИИ-стек</h2>
+                <p class="panel-subtitle">Полная стоимость владения с учётом налогов, взносов, API и валидации</p>
+              </div>
+
+              <div id="period-toggle" class="segmented-control" role="group" aria-label="Период расчёта">
+                <button
+                  type="button"
+                  class="segmented-btn is-active"
+                  data-period-months="1"
+                  aria-pressed="true"
+                >
+                  За месяц
+                </button>
+                <button
+                  type="button"
+                  class="segmented-btn"
+                  data-period-months="12"
+                  aria-pressed="false"
+                >
+                  За год
+                </button>
+              </div>
+            </div>
+
+            <div class="calc-controls">
+              <label for="staff-range" class="calc-controls__label">
+                Количество сотрудников на должности
+              </label>
+              <div class="calc-inputs">
+                <input
+                  id="staff-range"
+                  class="range-slider"
+                  type="range"
+                  min="1"
+                  max="100"
+                  step="1"
+                  value="1"
+                >
+                <input
+                  id="staff-number"
+                  class="number-input"
+                  type="number"
+                  min="1"
+                  max="100"
+                  step="1"
+                  value="1"
+                  aria-label="Количество сотрудников числом"
+                >
+              </div>
+            </div>
+
+            <div class="calc-layout">
+              <div class="cost-bars">
+                <div class="cost-row">
+                  <div class="cost-row__head">
+                    <span class="cost-row__label">Содержание штата (ФОТ + налоги + рабочее место)</span>
+                    <strong id="employee-total-cost" class="cost-row__value"></strong>
+                  </div>
+                  <div class="cost-track">
+                    <div id="employee-cost-bar" class="cost-bar cost-bar--employee"></div>
+                  </div>
+                </div>
+
+                <div class="cost-row">
+                  <div class="cost-row__head">
+                    <span class="cost-row__label">Стек ИИ-инструментов (подписки + токены + валидация)</span>
+                    <strong id="ai-stack-total-cost" class="cost-row__value"></strong>
+                  </div>
+                  <div class="cost-track">
+                    <div id="ai-stack-cost-bar" class="cost-bar cost-bar--ai"></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="savings-box">
+                <span id="savings-label" class="savings-label"></span>
+                <strong id="savings-value" class="savings-value"></strong>
+                <span id="savings-percent" class="savings-percent"></span>
+              </div>
+            </div>
+
+            <div class="tools-block">
+              <h3 class="metric-label">Релевантный стек ИИ-инструментов</h3>
+              <ul id="ai-tools-list" class="tools-list"></ul>
+            </div>
+          </section>
+
+          <!-- МОДУЛЬ 5: Навигатор навыков (Защита от сокращения) -->
+          <section class="panel" aria-labelledby="skills-heading">
+            <div class="panel-header panel-header--row">
+              <div>
+                <h2 id="skills-heading" class="panel-title">Навигатор устойчивых навыков</h2>
+                <p class="panel-subtitle">Компетенции, которые повышают рыночную ценность специалиста</p>
+              </div>
+
+              <div id="skills-filter" class="filter-group" role="group" aria-label="Фильтр навыков по категориям">
+                <button type="button" class="filter-btn is-active" data-skill-category="Все" aria-pressed="true">
+                  Все
+                </button>
+                <button type="button" class="filter-btn" data-skill-category="ИИ-инструменты" aria-pressed="false">
+                  ИИ-инструменты
+                </button>
+                <button type="button" class="filter-btn" data-skill-category="Профессиональные" aria-pressed="false">
+                  Профессиональные
+                </button>
+                <button type="button" class="filter-btn" data-skill-category="Гибкие навыки" aria-pressed="false">
+                  Гибкие навыки
+                </button>
+              </div>
+            </div>
+
+            <div id="skills-grid" class="skills-grid"></div>
+          </section>
+        </div>
+      </div>
+    </main>
+
+    <footer class="footer">
+      <div class="container footer__inner">
+        <p class="footer__text">
+          Оценки носят аналитический характер и откалиброваны по методологиям World Economic Forum, ILO, McKinsey Global Institute, OECD Employment Outlook и AI Job Threat Index (Kaggle).
+        </p>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Никаких блокирующих внешних скриптов: приложение запускается мгновенно -->
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

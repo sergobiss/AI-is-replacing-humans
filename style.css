@@ -75,6 +75,11 @@ ul {
   list-style: none;
 }
 
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
 button,
 input {
   font-family: inherit;
@@ -106,13 +111,75 @@ input {
 }
 
 /* ==========================================================================
+   Верхняя навигация (Главная / Блог)
+   ========================================================================== */
+
+.site-nav {
+  background-color: var(--bg-surface);
+  border-bottom: 1px solid var(--border-light);
+  position: sticky;
+  top: 0;
+  z-index: 100;
+}
+
+.site-nav__inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  height: 58px;
+}
+
+.site-nav__brand {
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+}
+
+.site-nav__links {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.nav-link {
+  padding: 7px 14px;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
+  transition: all var(--transition);
+}
+
+.nav-link:hover {
+  color: var(--text-primary);
+  background-color: var(--bg-subtle);
+}
+
+.nav-link.is-active {
+  background-color: var(--bg-inverse);
+  color: var(--text-inverse);
+  font-weight: 600;
+}
+
+/* ==========================================================================
    Шапка и форма поиска
    ========================================================================== */
 
 .hero {
   background-color: var(--bg-surface);
   border-bottom: 1px solid var(--border-light);
-  padding: 44px 0 36px;
+  padding: 40px 0 36px;
+}
+
+.hero--compact {
+  padding: 36px 0 30px;
+}
+
+.hero--compact .hero__subtitle {
+  margin-bottom: 0;
 }
 
 .hero__meta {
@@ -215,6 +282,7 @@ input {
 .btn--secondary {
   height: 40px;
   padding: 0 16px;
+  font-size: 0.875rem;
   background-color: var(--bg-surface);
   color: var(--text-primary);
   border-color: var(--border-strong);
@@ -947,7 +1015,40 @@ input {
 }
 
 /* ==========================================================================
-   Новостная сводка / Блог
+   Блок «Как данные задействованы в системе» (Главная)
+   ========================================================================== */
+
+.data-steps-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.data-step {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 18px;
+  background-color: var(--bg-page);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+}
+
+.data-step__title {
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.data-step__text {
+  font-size: 0.875rem;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+/* ==========================================================================
+   Страница блога и модальное окно чтения статьи
    ========================================================================== */
 
 .news-grid {
@@ -1024,7 +1125,6 @@ input {
   opacity: 0.7;
 }
 
-/* Модальное окно статьи */
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -1133,7 +1233,8 @@ input {
   .metrics-grid,
   .tasks-grid,
   .calc-layout,
-  .news-grid {
+  .news-grid,
+  .data-steps-grid {
     grid-template-columns: 1fr;
   }
 }

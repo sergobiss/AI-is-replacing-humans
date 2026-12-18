@@ -9,6 +9,17 @@
 </head>
 <body>
   <div class="page-wrapper">
+    <!-- Единая навигация сайта -->
+    <nav class="site-nav" aria-label="Основная навигация">
+      <div class="container site-nav__inner">
+        <a href="./index.html" class="site-nav__brand">ИИ-анализатор профессий</a>
+        <div class="site-nav__links">
+          <a href="./index.html" class="nav-link is-active" aria-current="page">Главная</a>
+          <a href="./blog.html" class="nav-link">Блог</a>
+        </div>
+      </div>
+    </nav>
+
     <!-- Шапка и форма поиска -->
     <header class="hero">
       <div class="container">
@@ -290,58 +301,48 @@
           </section>
         </div>
 
-        <!-- НОВОСТНАЯ СВОДКА И БЛОГ -->
-        <section id="news-section" class="panel news-section" aria-labelledby="news-heading">
+        <!-- Блок пояснения: как данные задействованы в сайте -->
+        <section class="panel data-methodology" aria-labelledby="data-heading">
           <div class="panel-header panel-header--row">
             <div>
-              <h2 id="news-heading" class="panel-title">Новости и аналитика рынка труда</h2>
-              <p class="panel-subtitle">Сводка ключевых трендов автоматизации, исследований и практических кейсов</p>
+              <h2 id="data-heading" class="panel-title">Как данные задействованы в системе</h2>
+              <p class="panel-subtitle">Откуда берутся оценки, как они обрабатываются и для чего нужны</p>
             </div>
-
-            <div id="news-filter" class="filter-group" role="group" aria-label="Фильтр новостей по рубрикам">
-              <button type="button" class="filter-btn is-active" data-news-category="Все" aria-pressed="true">
-                Все
-              </button>
-              <button type="button" class="filter-btn" data-news-category="Тренды 2026" aria-pressed="false">
-                Тренды 2026
-              </button>
-              <button type="button" class="filter-btn" data-news-category="Исследования" aria-pressed="false">
-                Исследования
-              </button>
-              <button type="button" class="filter-btn" data-news-category="Кейсы ИИ" aria-pressed="false">
-                Кейсы ИИ
-              </button>
-            </div>
+            <a href="./blog.html" class="btn btn--secondary">Перейти в блог →</a>
           </div>
 
-          <div id="news-grid" class="news-grid"></div>
+          <div class="data-steps-grid">
+            <article class="data-step">
+              <span class="pill-tag">1. Калибровочная база</span>
+              <h3 class="data-step__title">Исследования и открытые датасеты</h3>
+              <p class="data-step__text">
+                Отчёты WEF, ILO, McKinsey, OECD и датасет AI Job Threat Index (Kaggle) задают правила расчёта
+                в системном промпте и коэффициенты во встроенном движке, чтобы индекс риска (5–95%) и прогнозы
+                были обоснованными.
+              </p>
+            </article>
+
+            <article class="data-step">
+              <span class="pill-tag">2. Валидация запроса</span>
+              <h3 class="data-step__title">Нормализация и JSON-схема</h3>
+              <p class="data-step__text">
+                Введённая профессия и грейд проверяются на корректность, после чего нейросеть (или автономный
+                резерв при ограничениях сети) возвращает строго структурированный JSON-профиль специальности.
+              </p>
+            </article>
+
+            <article class="data-step">
+              <span class="pill-tag">3. Отрисовка и расчёты</span>
+              <h3 class="data-step__title">Питание 5 модулей и кэш</h3>
+              <p class="data-step__text">
+                Полученный JSON-профиль строит зарплатную вилку, шкалу риска, задачи «ИИ vs Человек», формулы
+                калькулятора ФОТ (1–100 человек) и навигатор навыков, а сессионный кэш ускоряет повторные проверки.
+              </p>
+            </article>
+          </div>
         </section>
       </div>
     </main>
-
-    <!-- Модальное окно чтения статьи -->
-    <div id="news-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="news-modal-title" hidden>
-      <div class="modal-card">
-        <div class="modal-card__head">
-          <div class="modal-card__meta">
-            <span id="news-modal-category" class="pill-tag"></span>
-            <span id="news-modal-date" class="news-meta-text"></span>
-            <span id="news-modal-readtime" class="news-meta-text"></span>
-          </div>
-          <button id="news-modal-close" class="modal-close-btn" type="button" aria-label="Закрыть статью">
-            ✕
-          </button>
-        </div>
-
-        <h2 id="news-modal-title" class="modal-card__title"></h2>
-        <div id="news-modal-body" class="modal-card__body"></div>
-
-        <div class="modal-card__footer">
-          <button id="news-modal-try-job" class="btn btn--primary btn--sm" type="button" hidden></button>
-          <button id="news-modal-close-bottom" class="btn btn--secondary" type="button">Закрыть</button>
-        </div>
-      </div>
-    </div>
 
     <footer class="footer">
       <div class="container footer__inner">

@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Блог и аналитика рынка труда — ИИ-анализатор профессий</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <div class="page-wrapper">
+    <!-- Единая навигация сайта -->
+    <nav class="site-nav" aria-label="Основная навигация">
+      <div class="container site-nav__inner">
+        <a href="./index.html" class="site-nav__brand">ИИ-анализатор профессий</a>
+        <div class="site-nav__links">
+          <a href="./index.html" class="nav-link">Главная</a>
+          <a href="./blog.html" class="nav-link is-active" aria-current="page">Блог</a>
+        </div>
+      </div>
+    </nav>
+
+    <!-- Шапка блога -->
+    <header class="hero hero--compact">
+      <div class="container">
+        <div class="hero__meta">
+          <span class="meta-tag">Аналитический блог</span>
+          <span class="meta-tag">Рынок труда РФ и мира · 2026–2035</span>
+        </div>
+
+        <h1 class="hero__title">Новости и аналитика рынка труда</h1>
+        <p class="hero__subtitle">
+          Разборы международных исследований, тренды внедрения нейросетей в России и практические кейсы трансформации профессий.
+        </p>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <div class="container">
+        <section class="panel" aria-labelledby="blog-list-heading">
+          <div class="panel-header panel-header--row">
+            <div>
+              <h2 id="blog-list-heading" class="panel-title">Свежие публикации</h2>
+              <p class="panel-subtitle">Выберите рубрику или откройте материал, чтобы сразу проверить упомянутую профессию в анализаторе</p>
+            </div>
+
+            <div id="news-filter" class="filter-group" role="group" aria-label="Фильтр публикаций по рубрикам">
+              <button type="button" class="filter-btn is-active" data-news-category="Все" aria-pressed="true">
+                Все
+              </button>
+              <button type="button" class="filter-btn" data-news-category="Тренды 2026" aria-pressed="false">
+                Тренды 2026
+              </button>
+              <button type="button" class="filter-btn" data-news-category="Исследования" aria-pressed="false">
+                Исследования
+              </button>
+              <button type="button" class="filter-btn" data-news-category="Кейсы ИИ" aria-pressed="false">
+                Кейсы ИИ
+              </button>
+            </div>
+          </div>
+
+          <div id="news-grid" class="news-grid"></div>
+        </section>
+      </div>
+    </main>
+
+    <!-- Модальное окно чтения статьи -->
+    <div id="news-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="news-modal-title" hidden>
+      <div class="modal-card">
+        <div class="modal-card__head">
+          <div class="modal-card__meta">
+            <span id="news-modal-category" class="pill-tag"></span>
+            <span id="news-modal-date" class="news-meta-text"></span>
+            <span id="news-modal-readtime" class="news-meta-text"></span>
+          </div>
+          <button id="news-modal-close" class="modal-close-btn" type="button" aria-label="Закрыть статью">
+            ✕
+          </button>
+        </div>
+
+        <h2 id="news-modal-title" class="modal-card__title"></h2>
+        <div id="news-modal-body" class="modal-card__body"></div>
+
+        <div class="modal-card__footer">
+          <a id="news-modal-try-job" class="btn btn--primary btn--sm" href="./index.html" hidden></a>
+          <button id="news-modal-close-bottom" class="btn btn--secondary" type="button">Закрыть</button>
+        </div>
+      </div>
+    </div>
+
+    <footer class="footer">
+      <div class="container footer__inner">
+        <p class="footer__text">
+          Материалы блога подготовлены на основе отчётов World Economic Forum, ILO, McKinsey Global Institute, OECD Employment Outlook и открытых датасетов Kaggle.
+        </p>
+      </div>
+    </footer>
+  </div>
+
+  <script type="module" src="./blog.js"></script>
+</body>
+</html>

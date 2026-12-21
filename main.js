@@ -189,6 +189,13 @@ function renderOverviewAndMetrics(data) {
       ? 'Это ориентир для отрасли «' + profession.industry + '». Задачи, индекс и зарплата взяты из общего шаблона. Для оценки именно вашей специальности повторите запрос позже.'
       : 'Оценка по готовому профилю с учётом уровня опыта. Зарплата и индекс заданы в учебной базе.';
   }
+  if (data.reference) {
+    const reference = createEl('a', 'task-meta', 'Значение названия в Wikidata ↗');
+    reference.href = 'https://www.wikidata.org/wiki/' + data.reference;
+    reference.target = '_blank';
+    reference.rel = 'noopener noreferrer';
+    note.append(reference);
+  }
   dom.forecastText.textContent = data.forecast_2026_2035;
 }
 

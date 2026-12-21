@@ -113,17 +113,17 @@ function sanitizeString(value, maxLength = 300) {
 function parseRows(text) {
   const result = { valid:true, ai:[], human:[], skills:[] };
   if (/^INVALID[.!]?$/i.test(text)) return {valid:false};
-  for (const line of text.split(/\r?\n/)) {
+  for (const line of text.replace(/[｜│]/g,'|').split(/\r?\n/)) {
     const cells = line.trim().replace(/^[\s|*\d.\-)]+/,'').replace(/\|$/,'').split('|')
       .map(s=>s.trim().replace(/^\*\*|\*\*$/g,'').trim());
     const [tag,...values] = cells;
     switch (tag.toUpperCase().replace(/[:\s\d]+$/,'')) {
-      case 'P': case 'Р':
+      case 'P': case 'Р': case 'П':
         if (result.title) return null;
         [result.title, result.industry, ...result.salary]=values;
         break;
-      case 'A': case 'А': case 'AI': result.ai.push(values); break;
-      case 'H': case 'Н': case 'HUMAN': result.human.push(values); break;
+      case 'A': case 'А': case 'AI': case 'ИИ': result.ai.push(values); break;
+      case 'H': case 'Н': case 'HUMAN': case 'Ч': result.human.push(values); break;
       case 'S': result.skills.push(values); break;
       case 'F': result.forecast=values.join(' '); break;
     }
@@ -149,7 +149,9 @@ function parseModelOutput(rawContent) {
   const lastBrace = cleaned.lastIndexOf('}');
 
   if (firstBrace === -1 || lastBrace === -1 || lastBrace <= firstBrace) {
-    throw new ApiError('Ответ модели не содержит JSON-объект.', 'PARSE');
+    const records = cleaned.split(/\r?\n/).length;
+    const columns = (cleaned.match(/\|/g)||[]).length;
+    throw new ApiError(`Не удалось прочитать профиль (строк: ${records}, разделителей: ${columns}, символов: ${cleaned.length}).`, 'PARSE');
   }
 
   cleaned = cleaned.slice(firstBrace, lastBrace + 1);
@@ -1382,7 +1384,7 @@ async function requestOnlineLLM(query, providerCfg, externalSignal, retry, timeo
     externalSignal.addEventListener('abort', onExternalAbort, { once: true });
   }
 
-  const llmBody = modelBody(query,providerCfg.model,retry);
+  const llmBody = modelBody(query,providerCfg.model,retry > 0,null,retry === 2);
   llmBody.temperature=API_CONFIG.temperature;
   llmBody.max_tokens=API_CONFIG.maxTokens;
   if (providerCfg.supportsJsonMode) {
@@ -1408,7 +1410,7 @@ async function requestOnlineLLM(query, providerCfg, externalSignal, retry, timeo
     if (deployed) {
       response = await fetch('/api/analyze', {
         method:'POST', headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({query,retry}), signal:controller.signal
+        body: JSON.stringify({query,retry:retry>0,format:retry===2?'json':'rows'}), signal:controller.signal
       });
       if ([404,405,501].includes(response.status)) response=null;
     } else if (canUseProxy) {
@@ -1451,7 +1453,9 @@ async function requestOnlineLLM(query, providerCfg, externalSignal, retry, timeo
     const payload = await response.json();
     const rawText = payload?.choices?.[0]?.message?.content || '';
     const parsed = parseModelOutput(rawText);
-    return decodeProfile(parsed,parseJob(query));
+    const result = decodeProfile(parsed,parseJob(query));
+    if (/^Q\d+$/.test(payload.reference)) result.reference = payload.reference;
+    return result;
   } catch (error) {
     if (error instanceof ApiError) throw error;
 
@@ -1479,7 +1483,7 @@ async function analyzeOnline(job, provider, signal, onRetry) {
   for (let attempt=0; attempt<3; attempt++) {
     if (signal?.aborted) throw new ApiError('Запрос отменён.', 'ABORTED');
     try {
-      const result = await requestOnlineLLM(job.source, provider, signal, attempt>0,
+      const result = await requestOnlineLLM(job.source, provider, signal, attempt,
         Math.min(API_CONFIG.timeoutMs, Math.max(1,deadline-Date.now())));
       if (result.is_valid_job || roleIndex(job)!==-1) return result;
       if (unconfirmed || deadline-Date.now()<12000 || attempt===2) return result;

@@ -243,6 +243,22 @@ function updateCostCalculator() {
   const { employee_monthly_cost_rub: empMonthly, ai_stack_monthly_cost_rub: aiMonthly } =
     state.currentData.cost_comparison;
 
+  // Carry the current estimate to the detailed calculator without sending it to the server.
+  const context = {
+    job: state.currentData.profession.normalized_title,
+    net: state.currentData.salary.median,
+    staff: state.staffCount,
+    period: state.periodMonths
+  };
+  try {
+    sessionStorage.setItem('ai-job:context', JSON.stringify(context));
+  } catch {
+    const hash = new URLSearchParams(context).toString();
+    document.querySelectorAll('a[href^="./calculator.html"]').forEach(link => {
+      link.href = './calculator.html#' + hash;
+    });
+  }
+
   const multiplier = state.staffCount * state.periodMonths;
   const employeeTotal = empMonthly * multiplier;
   const aiStackTotal = aiMonthly * multiplier;

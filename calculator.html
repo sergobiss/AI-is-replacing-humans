@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Калькулятор затрат на ИИ — ИИ-анализатор профессий</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./calculator.css">
+  <script defer src="./calculator.js"></script>
+</head>
+<body>
+  <nav class="site-nav" aria-label="Основная навигация">
+      <div class="container site-nav__inner">
+        <a href="./index.html" class="site-nav__brand">ИИ-анализатор профессий</a>
+        <div class="site-nav__links">
+          <a href="./index.html" class="nav-link">Главная</a>
+          <a href="./blog.html" class="nav-link">Блог</a>
+          <a href="./calculator.html" class="nav-link is-active" aria-current="page">Калькулятор</a>
+        </div>
+      </div>
+    </nav>
+  <main>
+    <div class="context-row">
+      <b id="profession">Пример для бухгалтерии</b>
+      <div>
+        <a href="./index.html#job-input">Выбрать профессию</a>
+        <button class="reset" id="reset" type="button">↺ Сбросить</button>
+      </div>
+    </div>
+    <article>
+<header><div><h1>Калькулятор затрат на ИИ</h1><p>Сравнение расходов при одинаковом объёме работы</p></div>
+<div class="segment" role="group" aria-label="Период с начала внедрения"><button aria-pressed="true" id="month">За месяц</button><button aria-pressed="false" id="year">За год</button></div></header>
+<form id="settings">
+<div class="row"><label for="staff">Количество сотрудников</label><div class="controls"><input type="range" min="1" max="100" value="5" id="slide" aria-label="Размер команды"><input id="staff" type="number" value="5" min="1" max="100" required></div></div>
+<fieldset class="select" aria-label="Сценарий расходов"><label><input type="radio" name="mode" value="fixed" checked>Фиксированные оклады</label><label><input type="radio" name="mode" value="variable">Оплата фактически отработанных часов</label></fieldset>
+<p id="error" class="warn" role="alert"></p>
+<div id="result" aria-live="polite">
+<div class="compare"><div>
+<div class="line"><span>Без ИИ</span><strong id="before"></strong></div><div class="bar"><i id="base"></i></div>
+<div class="line"><span>С ИИ и проверкой человеком</span><strong id="after"></strong></div><div class="bar duo"><i id="work"></i><i id="tools"></i></div>
+<p class="legend"><i class="key"></i>Команда и рабочие места <i class="key green"></i>Расходы на ИИ</p></div>
+<div class="score" id="score"><h3 id="caption"></h3><strong id="delta"></strong><span id="percent"></span></div></div>
+<div class="kpis"><div><small>Высвободится времени</small><strong id="saved"></strong></div><div><small>Проверка результатов</small><strong id="review"></strong></div><div><small>Окупаемость внедрения</small><strong id="payback"></strong></div></div>
+<p class="notice" id="note"></p>
+</div>
+<h2>Из чего складывается стоимость</h2>
+<p style="margin-top:4px" id="settings-note">Измените любое поле для пересчёта. Все ставки и расходы можно настроить.</p>
+<div class="grid"><section><h3>Оплата труда</h3><p>На одного человека за месяц</p><div id="staffFields"></div></section>
+<section><h3>Автоматизация</h3><p>Подписка на человека, API и внедрение на команду</p><div id="aiFields"></div></section></div>
+<details open><summary>Расчёт по статьям расходов</summary><table><tbody id="breakdown"></tbody></table>
+<p>Начисленная зарплата равна сумме на руки, делённой на долю после удержания НДФЛ. НДФЛ уже входит в начисленную зарплату. Страховые взносы считаются от начисленной суммы.</p>
+<p>Из сэкономленных часов вычитается время проверки. При почасовой оплате зарплата и взносы меняются пропорционально оставшимся часам. Проверку выполняют те же сотрудники, её стоимость уже входит в оплату труда.</p>
+<p>Внедрение оплачивается один раз. Окупаемость равна разовой сумме, делённой на ежемесячную экономию до учёта внедрения. Сравнение охватывает первый месяц или первые 12 месяцев.</p>
+</details>
+</form></article>
+<footer>Учебный расчёт. Проверьте ставки и суммы для своего сценария. Доля сэкономленного времени задаётся отдельно от индекса профессии.</footer>
+  </main>
+</body>
+</html>

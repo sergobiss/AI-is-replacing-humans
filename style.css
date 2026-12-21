@@ -111,7 +111,7 @@ input {
 }
 
 /* ==========================================================================
-   Верхняя навигация (Главная / Блог)
+   Верхняя навигация
    ========================================================================== */
 
 .site-nav {
@@ -1275,3 +1275,36 @@ input {
     padding: 20px;
   }
 }
+
+.calculator-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  margin-top: 20px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border-light);
+}
+.calculator-link p {
+  color: var(--text-secondary);
+  font-size: .9rem;
+  max-width: 580px;
+}
+.calculator-link a {
+  white-space: nowrap;
+  font-size: .9rem;
+  flex-shrink: 0;
+}
+@media (max-width: 650px) {
+  .site-nav__inner {
+    flex-direction: column;
+    height: auto;
+    gap: 6px;
+    padding: 9px 10px;
+  }
+  .site-nav__links { gap: 2px; }
+  .nav-link { padding: 6px 10px; font-size: .84rem; }
+  .calculator-link { flex-direction: column; align-items: stretch; gap: 12px; }
+  .results-section { scroll-margin-top: 104px; }
+}
+#job-input { scroll-margin-top: 132px; }

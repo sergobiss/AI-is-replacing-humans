@@ -64,8 +64,8 @@ export const API_CONFIG = {
   autoOfflineFallback: true, // Автоматически переходить в офлайн-режим при блокировке сети
   forceOffline: false, // Поставьте true для мгновенной работы без сетевых попыток
   temperature: 0.2,
-  maxTokens: 2400,
-  timeoutMs: 20000,
+  maxTokens: 2000,
+  timeoutMs: 46500,
 };
 
 const ALLOWED_GRADES = new Set(['Junior', 'Middle', 'Senior', 'Специалист']);
@@ -185,9 +185,7 @@ function validateAndNormalizeData(raw) {
   ].sort((a, b) => a - b);
 
   const [minSalary, medianSalary, maxSalary] = salaryNums;
-  if (!(minSalary>0 && minSalary<medianSalary && medianSalary<maxSalary)) {
-    throw new ApiError('Модель не вернула оценку зарплаты.', 'SCHEMA');
-  }
+  const hasSalary = minSalary > 0 && minSalary < medianSalary && medianSalary < maxSalary;
 
   const rawRisk = Number(raw.replacement_risk_percent);
   if (!Number.isFinite(rawRisk)) {
@@ -225,16 +223,6 @@ function validateAndNormalizeData(raw) {
     throw new ApiError('Неполная декомпозиция задач.', 'SCHEMA');
   }
 
-  const fallbackEmployeeCost = roundToThousand(medianSalary * 1.68);
-  const employeeCost = toPositiveInt(
-    raw.cost_comparison?.employee_monthly_cost_rub,
-    fallbackEmployeeCost
-  );
-  const aiStackCost = toPositiveInt(
-    raw.cost_comparison?.ai_stack_monthly_cost_rub,
-    roundToThousand(employeeCost * 0.3)
-  );
-
   const aiToolsExamples = Array.isArray(raw.cost_comparison?.ai_tools_examples)
     ? raw.cost_comparison.ai_tools_examples
         .map((tool) => sanitizeString(tool, 80))
@@ -258,7 +246,7 @@ function validateAndNormalizeData(raw) {
         .slice(0, 5)
     : [];
 
-  if (recommendedSkills.length < 4 || aiToolsExamples.length < 3) {
+  if (recommendedSkills.length < 2 || aiToolsExamples.length < 1) {
     throw new ApiError('Отсутствует блок рекомендуемых навыков.', 'SCHEMA');
   }
 
@@ -270,21 +258,18 @@ function validateAndNormalizeData(raw) {
       industry: industry || 'Межотраслевая специализация',
       grade,
     },
-    salary: {
-      currency: 'RUB',
-      format: 'на руки (net), в месяц',
-      min: minSalary || roundToThousand(medianSalary * 0.7),
-      median: medianSalary,
-      max: maxSalary || roundToThousand(medianSalary * 1.4),
-    },
+    salary: hasSalary ? {
+      currency: 'RUB', format: 'на руки (net), в месяц',
+      min: minSalary, median: medianSalary, max: maxSalary,
+    } : {min:null, median:null, max:null, format:'Нет оценки. Зарплату можно указать в калькуляторе.'},
     replacement_risk_percent: replacementRisk,
     scenario_tag: scenarioTag,
     forecast_2026_2035: forecast,
     ai_tasks: aiTasks,
     human_tasks: humanTasks,
     cost_comparison: {
-      employee_monthly_cost_rub: employeeCost,
-      ai_stack_monthly_cost_rub: aiStackCost,
+      employee_monthly_cost_rub: raw.cost_comparison?.employee_monthly_cost_rub ?? null,
+      ai_stack_monthly_cost_rub: raw.cost_comparison?.ai_stack_monthly_cost_rub ?? null,
       ai_tools_examples: aiToolsExamples,
     },
     recommended_skills: recommendedSkills,
@@ -896,6 +881,35 @@ const CURATED_PROFESSIONS = [
       ],
     },
   },
+  {
+    data: {
+      profession: { normalized_title: 'Курьер', industry: 'Логистика и доставка', grade: 'Специалист' },
+      salary: { min: 40000, median: 70000, max: 115000 },
+      replacement_risk_percent: 18,
+      forecast_2026_2035: 'Сервисы доставки смогут чаще объединять заказы по пути и уточнять время прибытия. Доставка до двери, проверка посылки и решение проблем на месте останутся за курьером.',
+      ai_tasks: [
+        { task: 'Выбрать порядок адресов с учётом времени выдачи', ai_tool_type: 'Планировщик маршрутов' },
+        { task: 'Уточнить время прибытия по текущей загруженности дорог', ai_tool_type: 'Модели прогноза времени в пути' },
+        { task: 'Сверить маркировку посылок со списком заказов', ai_tool_type: 'Распознавание этикеток' },
+        { task: 'Предупредить получателя о задержке', ai_tool_type: 'Автоматические уведомления' },
+      ],
+      human_tasks: [
+        { task: 'Осмотреть упаковку при получении заказа', reason: 'Повреждение может быть незаметно на фотографии.' },
+        { task: 'Доставить заказ до двери', reason: 'Закрытые дворы, лестницы и домофоны требуют действий на месте.' },
+        { task: 'Передать посылку нужному получателю', reason: 'Курьер отвечает за сохранность отправления до вручения.' },
+        { task: 'Согласовать возврат при отказе от заказа', reason: 'Нужно выяснить причину и связаться с поддержкой.' },
+      ],
+      cost_comparison: {
+        ai_tools_examples: ['Планировщик маршрутов', 'Прогноз времени прибытия', 'Распознавание этикеток'],
+      },
+      recommended_skills: [
+        { name: 'Проверка маршрута', category: 'ИИ-инструменты', advice: 'Сверяйте подсказки навигатора с расположением входов и проходных.' },
+        { name: 'Планирование доставок', category: 'Профессиональные', advice: 'Закладывайте время на ожидание выдачи и подъём на этаж.' },
+        { name: 'Работа с отправлениями', category: 'Профессиональные', advice: 'Сверяйте номер заказа и состояние упаковки при каждой передаче.' },
+        { name: 'Общение с получателем', category: 'Гибкие навыки', advice: 'При задержке заранее сообщайте новое время прибытия.' },
+      ],
+    },
+  },
 ];
 
 const DOMAIN_FALLBACKS = [
@@ -1093,7 +1107,8 @@ const roles = [
   'менеджер по продажам|менеджер продаж|sales manager|специалист по продажам',
   'копирайтер|копирайтер редактор|контент специалист|copywriter',
   'водитель|дальнобойщик|водитель автомобиля|водитель такси|таксист|шофер',
-  'повар|шеф повар|cook'
+  'повар|шеф повар|cook',
+  'курьер|пеший курьер|велокурьер|курьер на велосипеде|автокурьер|водитель курьер|курьер доставки|курьер по доставке|курьер по доставке еды|курьер доставки еды|доставщик|доставщик еды|courier|delivery courier'
 ].map(list=>list.split('|'));
 const sectors = [
  /^(?:(?:python|java|go|c\+\+|c#|javascript|php|fullstack|ios|android|web|веб|мобильный|1с|фулстек|игровой|unity) )?(?:программист|разработчик|developer|инженер программист)(?: (?:по|игр|приложений|1с|python|java|c\+\+|c#|javascript|go|php))?$|^(?:инженер (?:по|в области) (?:ии|кибербезопасности|информационной безопасности|машинному обучению)|специалист по (?:кибербезопасности|информационной безопасности)|сетевой инженер|сисадмин|системный администратор|devops(?: инженер| engineer)?|data scientist|дата сайентист|системный аналитик|бизнес аналитик|ml инженер|тимлид|продакт менеджер|product manager|it специалист|программист разработчик|инженер данных)$/u,
@@ -1103,11 +1118,15 @@ const sectors = [
  /^(?:hr|рекрутер|менеджер(?: по персоналу| проекта| проектов| по работе с клиентами)?|кадровик|логист|диспетчер|администратор|секретарь|офис менеджер|оператор колл центра|директор|руководитель отдела|hr менеджер|специалист поддержки|проектный менеджер|project manager)$/u
 ];
 
-function analyzeOffline(query) {
+function roleIndex(job) {
+  const role=job.key.replace(/^(frontend|backend|фронтенд|бэкенд|бекенд|front end|back end) (разработчик|developer|программист)$/u,'$1');
+  return roles.findIndex(aliases=>aliases.includes(role));
+}
+
+function analyzeOffline(query, allowSector = false) {
   const job=parseJob(query);
   const detectedGrade=job.grade;
-  const role=job.key.replace(/^(frontend|backend|фронтенд|бэкенд|бекенд|front end|back end) (разработчик|developer|программист)$/u,'$1');
-  const index=roles.findIndex(aliases=>aliases.includes(role));
+  const index=roleIndex(job);
   if (index!==-1) {
     const entry=CURATED_PROFESSIONS[index];
     const scaled=applyGradeScaling({is_valid_job:true,error_message:null,...entry.data},detectedGrade,entry.supportsGradeScaling);
@@ -1116,8 +1135,10 @@ function analyzeOffline(query) {
     return {...validateAndNormalizeData(scaled),basis:'profile'};
   }
   const matchedDomain=DOMAIN_FALLBACKS[sectors.findIndex(re=>re.test(job.key))];
-  if (!matchedDomain) {
-    throw new ApiError('Уточните название должности или повторите запрос позже. Сейчас нет подходящего автономного профиля, а онлайн-оценку получить не удалось.', 'NO_PROFILE');
+  if (!matchedDomain || !allowSector) {
+    const err = new ApiError('Для этой профессии нет отдельного готового профиля.', 'NO_PROFILE');
+    err.sector = matchedDomain?.industry;
+    throw err;
   }
   const cleanTitle=capitalizeTitle(job.key.replace(/^врач /,'врач-')).replace(/^Hr$/, 'HR');
   let { min, median, max } = matchedDomain.salary;
@@ -1197,43 +1218,102 @@ function analyzeOffline(query) {
   }),basis:'sector'};
 }
 
+// Some models emit formatted numbers (e.g. "12,5 %" or "90 000 ₽").
+function numeric(value, unit) {
+  if (typeof value === 'number') return value;
+  if (typeof value !== 'string') return NaN;
+  const text = value.trim().replace(unit,'').trim().replace(',','.');
+  return /^\d+(?:\.\d+)?$/.test(text) ? Number(text) : NaN;
+}
+
+function readSalary(raw) {
+  const values = Array.isArray(raw) ? raw : [raw?.min, raw?.median, raw?.max];
+  const [min, median, max] = values.map(v => numeric(
+    typeof v === 'string' ? v.replace(/(\d)\s+(?=\d{3}(?:\D|$))/g,'$1') : v, /(?:₽|руб\.?|RUB)$/iu
+  ));
+  if (values.length !== 3 || ![min,median,max].every(Number.isSafeInteger) ||
+      !(min >= 1000 && min < median && median < max && max <= 10000000)) return null;
+  return {min,median,max};
+}
+
+// Normalize relative durations in hundredths of a percentage point.
+// Assign rounding remainders deterministically so the visible shares add up to 100%.
+function taskWeights(tasks) {
+  const total = tasks.reduce((sum,t) => sum + t[2], 0);
+  const exact = tasks.map(t => 10000 * t[2] / total);
+  const units = exact.map(Math.floor);
+  const order = exact.map((x,i) => ({i, fraction:x - units[i]}))
+    .sort((a,b) => b.fraction - a.fraction);
+  const left = 10000 - units.reduce((a,b) => a+b,0);
+  for (const {i} of order.slice(0,left)) units[i]++;
+  return tasks.map((t,i) => [units[i]/100, t[3]]);
+}
+
+// Match a specialization across inflection, a single missed letter or transposition.
+function titleMatches(word, title) {
+  if (title.key.includes(word.slice(0, Math.min(word.length - 1, 5)))) return true;
+  return title.parts.some(other => {
+    if (Math.abs(other.length - word.length) > 1) return false;
+    let i = 0;
+    while (i < word.length && word[i] === other[i]) i++;
+    if (word.length !== other.length) {
+      return word.length > other.length ? word.slice(i+1) === other.slice(i)
+        : word.slice(i) === other.slice(i+1);
+    }
+    return word.slice(i+1) === other.slice(i+1) ||
+      (word[i] === other[i+1] && word[i+1] === other[i] && word.slice(i+2) === other.slice(i+2));
+  });
+}
+
 function decodeProfile(raw, job) {
-  const fail = () => { throw new ApiError('Неполный ответ модели.', 'SCHEMA'); };
+  const fail = () => { throw new ApiError('Получен неполный или неподходящий профиль.', 'SCHEMA'); };
   if (raw.valid === false) return validateAndNormalizeData({is_valid_job:false,
     error_message:'Не удалось подтвердить профессию. Укажите точное название и специализацию.'});
   const label = v => typeof v === 'string' && v.trim().length > 1;
-  const money = v => Number.isSafeInteger(v) && v>0 && v<1e9;
-  const numbers = (a,n) => Array.isArray(a) && a.length===n && a.every(money);
   if (raw.valid!==true || !label(raw.title) || !label(raw.industry) || !label(raw.forecast)
-      || !ALLOWED_GRADES.has(raw.grade) || (job.grade && raw.grade!==job.grade)
-      || !numbers(raw.salary,3) || !(raw.salary[0]<raw.salary[1] && raw.salary[1]<raw.salary[2])
-      || !numbers(raw.cost,2) || raw.cost[0]<raw.salary[1]
-      || !Array.isArray(raw.tools) || ![3,4].includes(raw.tools.length) || !raw.tools.every(label)
-      || !Array.isArray(raw.skills) || ![4,5].includes(raw.skills.length)
-      || !raw.skills.every(s=>Array.isArray(s) && label(s[0]) && ALLOWED_SKILL_CATEGORIES.has(s[1]) && label(s[2]))
       || ![raw.ai,raw.human].every(a=>Array.isArray(a) && a.length===4)) fail();
+
+  const title = parseJob(raw.title);
+  if (!title) fail();
+  // Preserve specializations. A related occupation may have very different tasks.
   const specialty = job.parts.find(w=>/^(стоматолог|терапевт|хирург|кардиолог|педиатр|психолог|ветеринар)$/.test(w));
-  if (specialty && !raw.title.toLowerCase().includes(specialty)) fail();
-  if (!job.parts.includes('хирург') && specialty && raw.title.toLowerCase().includes('хирург')) fail();
-  const tasks = [...raw.ai,...raw.human];
-  if (!tasks.every(t=>Array.isArray(t) && label(t[0]) && label(t[1]) &&
-      Number.isFinite(t[2]) && t[2]>0 && t[2]<=100 &&
-      Number.isFinite(t[3]) && t[3]>=0 && t[3]<=100)
-      || new Set(tasks.map(t=>t[0].toLowerCase().trim())).size!==8) fail();
-  const sum = tasks.reduce((n,t)=>n+t[2],0);
-  if (Math.abs(sum-100)>0.01) fail();
-  const exposure = tasks.reduce((n,t)=>n+t[2]*t[3],0)/sum;
-  const [min,median,max]=raw.salary;
-  const result=validateAndNormalizeData({
-    is_valid_job:true,profession:{normalized_title:raw.title, industry:raw.industry,grade:raw.grade},
-    salary:{min,median,max}, replacement_risk_percent:exposure,
-    forecast_2026_2035:raw.forecast,
-    ai_tasks:raw.ai.map(([task,ai_tool_type])=>({task,ai_tool_type})),
-    human_tasks:raw.human.map(([task,reason])=>({task,reason})),
-    recommended_skills:raw.skills.map(([name,category,advice])=>({name,category,advice})),
-    cost_comparison:{employee_monthly_cost_rub:raw.cost[0],ai_stack_monthly_cost_rub:raw.cost[1],ai_tools_examples:raw.tools}
+  if (specialty && !title.key.includes(specialty)) fail();
+  if (!job.parts.includes('хирург') && specialty && title.key.includes('хирург')) fail();
+  const significant = job.parts.filter(w=>w.length>=4 && !/^(?:врач|инженер|специалист|менеджер|мастер|сотрудник|работник)$/.test(w));
+  if (significant.length && significant.every(w=>/^[а-я]+$/u.test(w)) && /^[а-я ]+$/u.test(title.key)
+      && !significant.some(w=>titleMatches(w,title))) fail();
+
+  const tasks = [...raw.ai,...raw.human].map(row => {
+    if (!Array.isArray(row) || !label(row[0]) || !label(row[1])) fail();
+    const weight = numeric(row[2],/%$/);
+    const part = numeric(row[3],/%$/);
+    if (!(weight>0 && weight<=100 && part>=0 && part<=100)) fail();
+    return [sanitizeString(row[0],110),row[1],weight,part];
   });
-  result.weights=tasks.map(t=>[t[2],t[3]]);
+  const fingerprint = rows => rows.map(t=>t.toLowerCase().replace(/ё/g,'е').replace(/[^\p{L}\p{N}]+/gu,'')).sort();
+  const taskNames = fingerprint(tasks.map(t=>t[0]));
+  if (new Set(taskNames).size!==tasks.length) fail();
+  for (const previous of analysisCache.values()) {
+    if (!previous.weights || parseJob(previous.profession.normalized_title)?.key===title.key) continue;
+    const previousNames = fingerprint([...previous.ai_tasks,...previous.human_tasks].map(t=>t.task));
+    if (taskNames.every((name,i)=>name===previousNames[i])) fail();
+  }
+  const weights=taskWeights(tasks);
+  const exposure=weights.reduce((sum,[share,part])=>sum+share*part,0)/100;
+  const tools=[...new Set(tasks.slice(0,4).map(t=>sanitizeString(t[1],75)))];
+  const skills=(Array.isArray(raw.skills) ? raw.skills : [])
+    .filter(s=>Array.isArray(s) && label(s[0]) && label(s[2]))
+    .map(([name,category,advice])=>({name,category,advice}));
+  const result=validateAndNormalizeData({
+    is_valid_job:true,
+    profession:{normalized_title:capitalizeTitle(raw.title),industry:raw.industry,grade:job.grade||raw.grade},
+    salary:readSalary(raw.salary), replacement_risk_percent:exposure,
+    forecast_2026_2035:raw.forecast,
+    ai_tasks:tasks.slice(0,4).map(([task,ai_tool_type])=>({task,ai_tool_type})),
+    human_tasks:tasks.slice(4).map(([task,reason])=>({task,reason})),
+    recommended_skills:skills, cost_comparison:{ai_tools_examples:tools}
+  });
+  result.weights=weights;
   return result;
 }
 
@@ -1241,7 +1321,7 @@ function decodeProfile(raw, job) {
    СЕТЕВОЙ ЗАПРОС К LLM (через прокси server.js или напрямую)
    ========================================================================== */
 
-async function requestOnlineLLM(query, providerCfg, externalSignal) {
+async function requestOnlineLLM(query, providerCfg, externalSignal, retry = false) {
   if (providerCfg.requiresKey && !API_CONFIG.apiKey) {
     throw new ApiError(
       `Для провайдера «${providerCfg.label}» не указан API-ключ.`,
@@ -1266,7 +1346,7 @@ async function requestOnlineLLM(query, providerCfg, externalSignal) {
     externalSignal.addEventListener('abort', onExternalAbort, { once: true });
   }
 
-  const llmBody = modelBody(query,providerCfg.model);
+  const llmBody = modelBody(query,providerCfg.model,retry);
   llmBody.temperature=API_CONFIG.temperature;
   llmBody.max_tokens=API_CONFIG.maxTokens;
   if (providerCfg.supportsJsonMode) {
@@ -1292,7 +1372,7 @@ async function requestOnlineLLM(query, providerCfg, externalSignal) {
     if (deployed) {
       response = await fetch('/api/analyze', {
         method:'POST', headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({query}), signal:controller.signal
+        body: JSON.stringify({query,retry}), signal:controller.signal
       });
       if ([404,405,501].includes(response.status)) response=null;
     } else if (canUseProxy) {
@@ -1359,64 +1439,66 @@ async function requestOnlineLLM(query, providerCfg, externalSignal) {
  * Основная функция анализа профессии с автоматическим переходом в офлайн-режим.
  */
 export async function analyzeProfession(rawQuery, options = {}) {
-  const { signal: externalSignal, bypassCache = false } = options;
+  const { signal: externalSignal, bypassCache = false, sectorOnly = false } = options;
 
   const job=parseJob(rawQuery);
   if (!job) throw new ApiError('Введите название профессии, например «Сварщик» или «Junior Frontend». Уберите вопросы и посторонние слова.', 'VALIDATION');
   const query=job.query;
-  const cacheKey=query;
-  if (!bypassCache && analysisCache.has(cacheKey)) {
-    return structuredClone(analysisCache.get(cacheKey));
-  }
+  if (externalSignal?.aborted) throw new ApiError('Запрос отменён.', 'ABORTED');
+  const cached = analysisCache.get(query);
+  if (!sectorOnly && !bypassCache && cached) return structuredClone(cached);
 
-  const providerCfg = API_PROVIDERS[API_CONFIG.provider] || API_PROVIDERS.vireonix;
-
-  // Принудительный офлайн-режим
-  if (API_CONFIG.forceOffline) {
-    const offlineData = analyzeOffline(query);
-    offlineData._meta = {
-      mode: 'offline',
-      providerLabel: 'Автономный офлайн-режим',
-      fallbackReason: null,
+  function offline(reason, allowSector=false) {
+    const result = analyzeOffline(query, allowSector);
+    result._meta = {
+      mode:'offline', fallbackReason:reason,
+      providerLabel: result.basis==='sector' ? 'Общий пример по отрасли' : 'Автономно · профиль профессии',
     };
-    if (offlineData.is_valid_job) {
-      analysisCache.set(cacheKey, structuredClone(offlineData));
-    }
-    return offlineData;
+    return result;
   }
 
+  if (API_CONFIG.forceOffline || sectorOnly) return offline(null,sectorOnly);
+  const provider = API_PROVIDERS[API_CONFIG.provider] || API_PROVIDERS.vireonix;
+  const start = Date.now();
   try {
-    const onlineData = await requestOnlineLLM(query, providerCfg, externalSignal);
-    onlineData._meta = {
-      mode: 'online',
-      providerLabel: `ИИ: ${providerCfg.label}`,
-      fallbackReason: null,
-    };
-    if (onlineData.is_valid_job) {
+    let result;
+    try {
+      result = await requestOnlineLLM(query, provider, externalSignal);
+    } catch (e) {
+      // Only retry a quick transient failure or a malformed response. Respect 429 and aborts.
+      if (externalSignal?.aborted || Date.now()-start>16000 ||
+          !(e.code==='SCHEMA' || e.code==='PARSE' || e.status===502 || e.status===503)) throw e;
+      result = await requestOnlineLLM(query, provider, externalSignal, true);
+    }
+    if (!result.is_valid_job && roleIndex(job)!==-1 && API_CONFIG.autoOfflineFallback)
+      return offline('Модель не подтвердила название. Найден точный профиль.');
+    result._meta = {mode:'online',providerLabel:'ИИ: ' + provider.label,fallbackReason:null};
+    if (result.is_valid_job) {
       if (analysisCache.size>=100) analysisCache.delete(analysisCache.keys().next().value);
-      analysisCache.set(cacheKey, structuredClone(onlineData));
+      analysisCache.set(query, structuredClone(result));
     }
-    return onlineData;
+    return result;
   } catch (error) {
-    // Отмену пользователем пробрасываем без переключения
-    if (error instanceof ApiError && error.code === 'ABORTED') {
-      throw error;
+    if (externalSignal?.aborted || error.code==='ABORTED') throw new ApiError('Запрос отменён.', 'ABORTED');
+    if (!API_CONFIG.autoOfflineFallback) throw error;
+    console.warn('[api.js] Онлайн-анализ недоступен:', error.message);
+    if (cached) {
+      const result = structuredClone(cached);
+      result._meta = {mode:'cache', providerLabel:'Предыдущий расчёт',fallbackReason:error.message};
+      return result;
     }
-
-    // При сетевой блокировке, таймауте или недоступности API — бесшовно переходим в офлайн-режим
-    if (API_CONFIG.autoOfflineFallback) {
-      console.warn('[api.js] Внешний ИИ недоступен, включён автономный офлайн-режим:', error.message);
-      const offlineData = analyzeOffline(query);
-      offlineData._meta = {
-        mode: 'offline',
-        providerLabel: offlineData.basis==='sector' ? 'Автономно · оценка по отрасли' : 'Автономно · профиль профессии',
-        fallbackReason: error.message,
-      };
-      // A transient failure should not prevent the next online attempt.
-      return offlineData;
+    try {
+      return offline(error.message);
+    } catch (failure) {
+      if (failure.code!=='NO_PROFILE') throw failure;
+      const cause = error.code==='RATE_LIMIT' ? 'Сервис ИИ временно ограничил число запросов.'
+        : error.code==='TIMEOUT' || error.status===504 ? 'Сервис ИИ не успел ответить.'
+        : ['PARSE','SCHEMA'].includes(error.code) ? 'Не удалось получить полный анализ этой специальности.'
+        : 'Не удалось связаться с сервисом ИИ.';
+      failure.message = cause + ' Повторите запрос чуть позже.' +
+        (failure.sector ? ' Для сравнения можно открыть общий пример по отрасли «' + failure.sector + '».' : '');
+      throw failure;
     }
-
-    throw error;
   }
 }
 

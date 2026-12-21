@@ -9,7 +9,8 @@ module.exports = async function handler(req, res) {
   try {
     const response = await fetch('https://vireonix.ai/v1/chat/completions', {
       method:'POST', headers:{'Content-Type':'application/json'},
-      body:JSON.stringify(modelBody(job.query,'auto')),signal:AbortSignal.timeout(18000)
+      body:JSON.stringify(modelBody(job.query,'auto',req.body.retry===true)),
+      signal:AbortSignal.timeout(42000)
     });
     if (!response.ok) return res.status(response.status === 429 ? 429 : 502).end();
     const content = (await response.json())?.choices?.[0]?.message?.content;

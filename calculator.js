@@ -29,11 +29,12 @@ function readContext() {
   const source = params.has('job') ? Object.fromEntries(params) : saved;
   if (typeof source?.job !== 'string' || !source.job.trim()) return null;
   const job = source.job.trim().slice(0,100);
-  const amount = Number(source.net ?? (saved?.job === job ? saved.net : null));
+  const manual = source.manual === true || source.manual === '1';
+  const amount = manual ? null : Number(source.net ?? (saved?.job === job ? saved.net : null));
   const net = Number.isInteger(amount) && amount > 0 && amount <= 10000000 ? amount : null;
   const staff = Number(source.staff);
   return {
-    job, net,
+    job, net, manual,
     staff: Number.isInteger(staff) && staff >= 1 && staff <= 100 ? staff : 1,
     period: Number(source.period) === 12 ? 12 : 1
   };
@@ -136,6 +137,7 @@ function initialize(restore) {
       put('job-summary', 'Медианная зарплата по результатам анализа — ' + rub(context.net) + ' в месяц.');
       put('settings-note','Зарплату и остальные параметры можно изменить. Ставки и расходы заданы для примера.');
     } else {
+      if (context.manual) put('job-summary','Для этой профессии нет оценки зарплаты. Введите сумму вручную.');
       put('settings-note','Укажите зарплату на руки. Остальные параметры можно изменить.');
     }
   } else {
@@ -171,5 +173,5 @@ window.addEventListener('pageshow', event => {
   }
 });
 rememberJob();
-if (context && !context.net) resolveSalary();
+if (context && !context.net && !context.manual) resolveSalary();
 initialize(true);

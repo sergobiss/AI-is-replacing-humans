@@ -52,6 +52,7 @@ const dom = {
   errorTitle: document.getElementById('error-title'),
   errorText: document.getElementById('error-message'),
   retryBtn: document.getElementById('retry-btn'),
+  sectorBtn: document.getElementById('sector-btn'),
   resultsSection: document.getElementById('results-container'),
 
   jobTitle: document.getElementById('job-title'),
@@ -121,6 +122,7 @@ function setUIState(mode, errorPayload = null) {
   if (isError && errorPayload) {
     dom.errorTitle.textContent = errorPayload.title;
     dom.errorText.textContent = errorPayload.message;
+    dom.sectorBtn.hidden = !errorPayload.sector;
     dom.errorSection.dataset.errorType = errorPayload.type;
     if (dom.retryBtn) {
       dom.retryBtn.hidden = !errorPayload.canRetry;
@@ -137,7 +139,7 @@ function renderOverviewAndMetrics(data) {
     _meta: meta,
   } = data;
 
-  dom.jobTitle.textContent = profession.normalized_title;
+  dom.jobTitle.textContent = data.basis === 'sector' ? profession.industry : profession.normalized_title;
   dom.jobIndustry.textContent = profession.industry;
   dom.jobGrade.textContent = profession.grade;
 
@@ -147,14 +149,17 @@ function renderOverviewAndMetrics(data) {
     dom.sourceBadge.className = `source-badge ${
       meta.mode === 'online' ? 'source-badge--online' : 'source-badge--offline'
     }`;
-    dom.sourceBadge.title = meta.fallbackReason
-      ? `Переключено автоматически: ${meta.fallbackReason}`
-      : 'Данные получены в реальном времени от нейросети';
+    dom.sourceBadge.title = meta.fallbackReason ||
+      (meta.mode === 'online' ? 'Ответ модели' : 'Учебный пример из базы сайта');
   }
 
-  dom.salaryMin.textContent = formatRub(salary.min);
-  dom.salaryMedian.textContent = formatRub(salary.median);
-  dom.salaryMax.textContent = formatRub(salary.max);
+  dom.salaryMin.closest('.salary-tiers').hidden = !salary.median;
+  dom.salaryMin.textContent = salary.min ? formatRub(salary.min) : '';
+  dom.salaryMedian.textContent = salary.median ? formatRub(salary.median) : '';
+  dom.salaryMax.textContent = salary.max ? formatRub(salary.max) : '';
+  document.getElementById('calculator-note').textContent =
+    'В калькуляторе можно сравнить расходы на сотрудников и внедрение ИИ. ' +
+    (salary.median && data.basis !== 'sector' ? 'Профессия и зарплата подставятся автоматически.' : 'Укажите зарплату вручную.');
   dom.salaryFormat.textContent = salary.format;
 
   const riskClass = RISK_LEVEL_MAP[tag] || 'risk-medium';
@@ -174,9 +179,9 @@ function renderOverviewAndMetrics(data) {
     const tasks = [...data.ai_tasks,...data.human_tasks];
     data.weights.forEach(([share,part],i) => {
       const contribution = (share*part/100).toLocaleString('ru-RU',{maximumFractionDigits:2});
-      details.append(createEl('p','task-meta',tasks[i].task + ' · ' + share + '% времени × ' + part + '% автоматизации = ' + contribution + ' п. п.'));
+      details.append(createEl('p','task-meta',tasks[i].task + ' · ' + share.toLocaleString('ru-RU') + '% времени × ' + part.toLocaleString('ru-RU') + '% автоматизации = ' + contribution + ' п. п.'));
     });
-    details.append(createEl('p','task-meta','Сумма округлена до целого и ограничена шкалой 5–95%. Доли задач и зарплата оценены моделью.'));
+    details.append(createEl('p','task-meta','Доли времени приведены к 100%. Сумма вкладов округлена до целого и ограничена шкалой 5–95%.'));
     note.append(details);
   } else {
     note.textContent = data.basis === 'sector'
@@ -227,7 +232,10 @@ function syncCalculatorLinks() {
   const params = new URLSearchParams();
   if (job) {
     params.set('job', job);
-    if (analyzedJob?.job === job) params.set('net', analyzedJob.net);
+    if (analyzedJob?.job === job) {
+      if (analyzedJob.net) params.set('net', analyzedJob.net);
+      else params.set('manual', '1');
+    }
   }
   for (const link of calculatorLinks) {
     link.href = job ? './calculator.html#' + params : './calculator.html';
@@ -235,7 +243,8 @@ function syncCalculatorLinks() {
 }
 
 function prepareCalculator(data) {
-  analyzedJob = { job: state.lastQuery, net: data.salary.median };
+  const net = data.basis === 'sector' ? null : data.salary.median;
+  analyzedJob = { job: state.lastQuery, net, manual: !net };
   try {
     sessionStorage.setItem('ai-job:context', JSON.stringify(analyzedJob));
   } catch { /* The fragment also works when storage is disabled. */ }
@@ -302,7 +311,7 @@ function renderDashboard(data) {
   dom.resultsSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
-async function runAnalysis(query, { bypassCache = false } = {}) {
+async function runAnalysis(query, { bypassCache = false, sectorOnly = false } = {}) {
   state.activeController?.abort();
   const trimmed = query.trim();
   if (!trimmed) {
@@ -326,7 +335,7 @@ async function runAnalysis(query, { bypassCache = false } = {}) {
   try {
     const data = await analyzeProfession(trimmed, {
       signal: controller.signal,
-      bypassCache,
+      bypassCache, sectorOnly,
     });
 
     if (controller.signal.aborted) return;
@@ -353,9 +362,10 @@ async function runAnalysis(query, { bypassCache = false } = {}) {
         title:
           error.code === 'VALIDATION'
             ? 'Проверьте запрос'
-            : error.code === 'NO_PROFILE' ? 'Недостаточно данных' : 'Не удалось выполнить анализ',
+            : error.code === 'NO_PROFILE' ? 'Онлайн-анализ временно недоступен' : 'Не удалось выполнить анализ',
         message: error.message,
         canRetry: isRetryable,
+        sector: error.sector,
       });
       return;
     }
@@ -397,16 +407,20 @@ function bindEvents() {
 
   if (dom.retryBtn) {
     dom.retryBtn.addEventListener('click', () => {
-      if (state.lastQuery) {
-        runAnalysis(state.lastQuery, { bypassCache: true });
+      if (dom.searchInput.value.trim()) {
+        runAnalysis(dom.searchInput.value, { bypassCache: true });
       }
     });
   }
 
+  dom.sectorBtn.addEventListener('click', () => {
+    if (state.lastQuery) runAnalysis(state.lastQuery, {sectorOnly:true});
+  });
+
   if (dom.refreshBtn) {
     dom.refreshBtn.addEventListener('click', () => {
-      if (state.lastQuery) {
-        runAnalysis(state.lastQuery, { bypassCache: true });
+      if (dom.searchInput.value.trim()) {
+        runAnalysis(dom.searchInput.value, { bypassCache: true });
       }
     });
   }
@@ -429,7 +443,13 @@ function bindEvents() {
     });
   }
 
-  dom.searchInput.addEventListener('input', syncCalculatorLinks);
+  dom.searchInput.addEventListener('input', () => {
+    syncCalculatorLinks();
+    if (dom.searchInput.value.trim() !== state.lastQuery) {
+      state.activeController?.abort();
+      setUIState('idle');
+    }
+  });
   window.addEventListener('pageshow', syncCalculatorLinks);
   for (const link of calculatorLinks) {
     link.addEventListener('click', syncCalculatorLinks);

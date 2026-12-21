@@ -1369,6 +1369,7 @@ async function requestOnlineLLM(query, providerCfg, externalSignal, retry, timeo
 
   const controller = new AbortController();
   let timedOut = false;
+  let reference;
 
   const timeoutId = setTimeout(() => {
     timedOut = true;
@@ -1440,6 +1441,8 @@ async function requestOnlineLLM(query, providerCfg, externalSignal, retry, timeo
       });
     }
 
+    const id = response.headers.get('X-Occupation-Id');
+    if (/^Q\d+$/.test(id)) reference = id;
     if (!response.ok) {
       if (response.status === 401 || response.status === 403) {
         throw new ApiError('Ошибка авторизации API.', 'AUTH', response.status);
@@ -1457,7 +1460,10 @@ async function requestOnlineLLM(query, providerCfg, externalSignal, retry, timeo
     if (/^Q\d+$/.test(payload.reference)) result.reference = payload.reference;
     return result;
   } catch (error) {
-    if (error instanceof ApiError) throw error;
+    if (error instanceof ApiError) {
+      if (reference) error.reference = reference;
+      throw error;
+    }
 
     if (error.name === 'AbortError') {
       if (timedOut) {
@@ -1479,19 +1485,34 @@ async function requestOnlineLLM(query, providerCfg, externalSignal, retry, timeo
 // 502 is not evidence that the submitted title is invalid.
 async function analyzeOnline(job, provider, signal, onRetry) {
   const deadline = Date.now() + 62000;
-  let unconfirmed;
+  let unconfirmed, reference;
   for (let attempt=0; attempt<3; attempt++) {
     if (signal?.aborted) throw new ApiError('Запрос отменён.', 'ABORTED');
     try {
       const result = await requestOnlineLLM(job.source, provider, signal, attempt,
         Math.min(API_CONFIG.timeoutMs, Math.max(1,deadline-Date.now())));
       if (result.is_valid_job || roleIndex(job)!==-1) return result;
-      if (unconfirmed || deadline-Date.now()<12000 || attempt===2) return result;
+      if (result.reference) reference = result.reference;
+      if (unconfirmed || deadline-Date.now()<12000 || attempt===2) {
+        if (reference) throw new ApiError('Нет данных по задачам подтверждённой профессии.', 'SCHEMA');
+        return result;
+      }
       unconfirmed = result;
     } catch (e) {
+      reference = e.reference || reference;
+      if (reference) e.reference = reference;
       const transient = ['SCHEMA','PARSE','TIMEOUT'].includes(e.code) || [502,503,504].includes(e.status);
       if (!transient || signal?.aborted || deadline-Date.now()<12000 || attempt===2) throw e;
-      if (e.status) await new Promise(resolve=>setTimeout(resolve, 600 * (attempt+1)));
+      // Space retries and stop immediately when the user edits the search.
+      if (e.status || e.code==='PARSE') await new Promise(resolve=>{
+        const finish = () => {
+          clearTimeout(timer);
+          signal?.removeEventListener('abort',finish);
+          resolve();
+        };
+        const timer = setTimeout(finish, 2000 * 2**attempt);
+        signal?.addEventListener('abort', finish, {once:true});
+      });
     }
     if (!signal?.aborted) onRetry?.();
   }
@@ -1544,8 +1565,11 @@ export async function analyzeProfession(rawQuery, options = {}) {
       return offline(error.message);
     } catch (failure) {
       if (failure.code!=='NO_PROFILE') throw failure;
+      failure.reference = error.reference;
+      failure.matched = job.candidate || job.source;
       const cause = error.code==='RATE_LIMIT' ? 'Сервис ИИ временно ограничил число запросов.'
         : error.code==='TIMEOUT' || error.status===504 ? 'Сервис ИИ не успел ответить.'
+        : error.status===503 ? 'Сервис ИИ временно занят.'
         : ['PARSE','SCHEMA'].includes(error.code) ? 'Не удалось получить полный анализ этой специальности.'
         : 'Не удалось связаться с сервисом ИИ.';
       failure.message = cause + ' Повторите запрос чуть позже.' +

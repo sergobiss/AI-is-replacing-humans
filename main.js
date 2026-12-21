@@ -123,6 +123,13 @@ function setUIState(mode, errorPayload = null) {
   if (isError && errorPayload) {
     dom.errorTitle.textContent = errorPayload.title;
     dom.errorText.textContent = errorPayload.message;
+    if (errorPayload.reference) {
+      const link = createEl('a', 'task-meta', 'Wikidata ↗');
+      link.href = 'https://www.wikidata.org/wiki/' + errorPayload.reference;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      dom.errorText.append(' ',link);
+    }
     dom.sectorBtn.hidden = !errorPayload.sector;
     dom.errorSection.dataset.errorType = errorPayload.type;
     if (dom.retryBtn) {
@@ -375,10 +382,12 @@ async function runAnalysis(query, { bypassCache = false, sectorOnly = false } = 
         title:
           error.code === 'VALIDATION'
             ? 'Проверьте запрос'
+            : error.reference ? '«' + error.matched + '» есть в справочнике. Расчёт пока недоступен'
             : error.code === 'NO_PROFILE' ? 'Онлайн-анализ временно недоступен' : 'Не удалось выполнить анализ',
         message: error.message,
         canRetry: isRetryable,
         sector: error.sector,
+        reference: error.reference,
       });
       return;
     }

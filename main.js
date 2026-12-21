@@ -168,7 +168,7 @@ function renderOverviewAndMetrics(data) {
     }`;
     dom.sourceBadge.title = meta.fallbackReason ||
       (meta.mode === 'online' ? 'Ответ модели'
-        : meta.mode === 'cache' ? 'Последний успешный расчёт в этой вкладке' : 'Учебный пример из базы сайта');
+        : meta.mode === 'cache' ? (data.shared ? 'Общий расчёт за последние 6 часов' : 'Последний успешный расчёт в этой вкладке') : 'Учебный пример из базы сайта');
   }
 
   dom.refreshBtn.textContent = salary.source ? 'Уточнить с ИИ' : 'Обновить расчёт';

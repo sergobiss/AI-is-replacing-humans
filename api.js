@@ -1,3 +1,5 @@
+import { ApiError, resolveScenarioTag, roundToThousand, capitalizeTitle, validateAndNormalizeData, parseModelOutput, decodeProfile } from './lib/codec.mjs';
+export {ApiError};
 import {referenceProfile} from './lib/profiles.mjs';
 import {parseJob,modelBody,SYSTEM_PROMPT} from './lib/analysis.mjs';
 export { SYSTEM_PROMPT };
@@ -66,15 +68,8 @@ export const API_CONFIG = {
   forceOffline: false, // Поставьте true для мгновенной работы без сетевых попыток
   temperature: 0.2,
   maxTokens: 3200,
-  timeoutMs: 46500,
+  timeoutMs: 61000,
 };
-
-const ALLOWED_GRADES = new Set(['Junior', 'Middle', 'Senior', 'Специалист']);
-const ALLOWED_SKILL_CATEGORIES = new Set([
-  'ИИ-инструменты',
-  'Профессиональные',
-  'Гибкие навыки',
-]);
 
 const analysisCache = new Map();
 const sessionKey = 'ai-job:valid-profiles:v1';
@@ -113,228 +108,6 @@ function rememberProfile(query, data) {
     rows.unshift({query,data,expires:Date.now()+3600000});
     sessionStorage.setItem(sessionKey,JSON.stringify(rows.slice(0,10)));
   } catch { /* Storage is optional. The in-memory result remains available. */ }
-}
-
-export class ApiError extends Error {
-  constructor(message, code, status = null) {
-    super(message);
-    this.name = 'ApiError';
-    this.code = code;
-    this.status = status;
-  }
-}
-
-function resolveScenarioTag(percent) {
-  if (percent >= 65) return 'Высокий риск замены';
-  if (percent >= 35) return 'Частичная автоматизация';
-  return 'ИИ как ассистент';
-}
-
-function toPositiveInt(value, fallback = 0) {
-  const num = Number(value);
-  if (!Number.isFinite(num) || num <= 0) return fallback;
-  return Math.round(num);
-}
-
-function roundToThousand(num) {
-  return Math.max(1000, Math.round(num / 1000) * 1000);
-}
-
-function sanitizeString(value, maxLength = 300) {
-  if (typeof value !== 'string') return '';
-  const cleaned = value.trim().replace(/\s+/g, ' ');
-  return cleaned.length > maxLength
-    ? `${cleaned.slice(0, maxLength - 1).trim()}…`
-    : cleaned;
-}
-
-function parseRows(text) {
-  const result = { valid:true, ai:[], human:[], skills:[] };
-  if (/^INVALID[.!]?$/i.test(text)) return {valid:false};
-  for (const line of text.replace(/[｜│]/g,'|').split(/\r?\n/)) {
-    const cells = line.trim().replace(/^[\s|*\d.\-)]+/,'').replace(/\|$/,'').split('|')
-      .map(s=>s.trim().replace(/^\*\*|\*\*$/g,'').trim());
-    const [tag,...values] = cells;
-    switch (tag.toUpperCase().replace(/[:\s\d]+$/,'')) {
-      case 'P': case 'Р': case 'П':
-        if (result.title) return null;
-        [result.title, result.industry, ...result.salary]=values;
-        break;
-      case 'A': case 'А': case 'AI': case 'ИИ': result.ai.push(values); break;
-      case 'H': case 'Н': case 'HUMAN': case 'Ч': result.human.push(values); break;
-      case 'S': result.skills.push(values); break;
-      case 'F': result.forecast=values.join(' '); break;
-    }
-  }
-  return result.title ? result : null;
-}
-
-function parseModelOutput(rawContent) {
-  if (typeof rawContent !== 'string' || !rawContent.trim()) {
-    throw new ApiError('Сервер вернул пустой ответ.', 'PARSE');
-  }
-
-  let cleaned = rawContent
-    .replace(/<think>[\s\S]*?<\/think>/gi, '')
-    .trim()
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/i, '')
-    .trim();
-
-  const rows = parseRows(cleaned);
-  if (rows) return rows;
-  const firstBrace = cleaned.indexOf('{');
-  const lastBrace = cleaned.lastIndexOf('}');
-
-  if (firstBrace === -1 || lastBrace === -1 || lastBrace <= firstBrace) {
-    throw new ApiError('Сервис ИИ не передал данные по задачам.', 'PARSE');
-  }
-
-  cleaned = cleaned.slice(firstBrace, lastBrace + 1);
-
-  try {
-    const parsed = JSON.parse(cleaned);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      throw new Error('Root JSON is not an object');
-    }
-    return parsed;
-  } catch {
-    throw new ApiError('Не удалось разобрать JSON из ответа модели.', 'PARSE');
-  }
-}
-
-function validateAndNormalizeData(raw) {
-  if (typeof raw.is_valid_job !== 'boolean') {
-    throw new ApiError('Ответ модели не соответствует схеме данных.', 'SCHEMA');
-  }
-
-  if (!raw.is_valid_job) {
-    return {
-      is_valid_job: false,
-      error_message:
-        sanitizeString(raw.error_message, 160) ||
-        'Введённый запрос не похож на название профессии. Уточните должность.',
-      profession: { normalized_title: null, industry: null, grade: null },
-      salary: { currency: null, format: null, min: 0, median: 0, max: 0 },
-      replacement_risk_percent: 0,
-      scenario_tag: null,
-      forecast_2026_2035: null,
-      ai_tasks: [],
-      human_tasks: [],
-      cost_comparison: {
-        employee_monthly_cost_rub: 0,
-        ai_stack_monthly_cost_rub: 0,
-        ai_tools_examples: [],
-      },
-      recommended_skills: [],
-    };
-  }
-
-  const title = sanitizeString(raw.profession?.normalized_title, 60);
-  const industry = sanitizeString(raw.profession?.industry, 60);
-  const rawGrade = sanitizeString(raw.profession?.grade, 20);
-  const grade = ALLOWED_GRADES.has(rawGrade) ? rawGrade : 'Специалист';
-
-  if (!title) {
-    throw new ApiError('Модель не вернула название профессии.', 'SCHEMA');
-  }
-
-  const salaryNums = [
-    toPositiveInt(raw.salary?.min),
-    toPositiveInt(raw.salary?.median),
-    toPositiveInt(raw.salary?.max),
-  ].sort((a, b) => a - b);
-
-  const [minSalary, medianSalary, maxSalary] = salaryNums;
-  const hasSalary = minSalary > 0 && minSalary < medianSalary && medianSalary < maxSalary;
-
-  const rawRisk = Number(raw.replacement_risk_percent);
-  if (!Number.isFinite(rawRisk)) {
-    throw new ApiError('Модель не вернула процент риска замены.', 'SCHEMA');
-  }
-  const replacementRisk = Math.min(95, Math.max(5, Math.round(rawRisk)));
-  const scenarioTag = resolveScenarioTag(replacementRisk);
-
-  const forecast = sanitizeString(raw.forecast_2026_2035, 420);
-  if (!forecast) {
-    throw new ApiError('Отсутствует прогноз трансформации.', 'SCHEMA');
-  }
-
-  const aiTasks = Array.isArray(raw.ai_tasks)
-    ? raw.ai_tasks
-        .map((item) => ({
-          task: sanitizeString(item?.task, 110),
-          ai_tool_type: sanitizeString(item?.ai_tool_type, 75),
-        }))
-        .filter((item) => item.task && item.ai_tool_type)
-        .slice(0, 5)
-    : [];
-
-  const humanTasks = Array.isArray(raw.human_tasks)
-    ? raw.human_tasks
-        .map((item) => ({
-          task: sanitizeString(item?.task, 110),
-          reason: sanitizeString(item?.reason, 140),
-        }))
-        .filter((item) => item.task && item.reason)
-        .slice(0, 5)
-    : [];
-
-  if (aiTasks.length < 3 || humanTasks.length < 3) {
-    throw new ApiError('Неполная декомпозиция задач.', 'SCHEMA');
-  }
-
-  const aiToolsExamples = Array.isArray(raw.cost_comparison?.ai_tools_examples)
-    ? raw.cost_comparison.ai_tools_examples
-        .map((tool) => sanitizeString(tool, 80))
-        .filter(Boolean)
-        .slice(0, 4)
-    : [];
-
-  const recommendedSkills = Array.isArray(raw.recommended_skills)
-    ? raw.recommended_skills
-        .map((skill) => {
-          const category = sanitizeString(skill?.category, 30);
-          return {
-            name: sanitizeString(skill?.name, 70),
-            category: ALLOWED_SKILL_CATEGORIES.has(category)
-              ? category
-              : 'Профессиональные',
-            advice: sanitizeString(skill?.advice, 175),
-          };
-        })
-        .filter((skill) => skill.name && skill.advice)
-        .slice(0, 5)
-    : [];
-
-  if (aiToolsExamples.length < 1) {
-    throw new ApiError('Отсутствуют типы инструментов.', 'SCHEMA');
-  }
-
-  return {
-    is_valid_job: true,
-    error_message: null,
-    profession: {
-      normalized_title: title,
-      industry: industry || 'Межотраслевая специализация',
-      grade,
-    },
-    salary: hasSalary ? {
-      currency: 'RUB', format: 'на руки (net), в месяц',
-      min: minSalary, median: medianSalary, max: maxSalary,
-    } : {min:null, median:null, max:null, format:'Нет оценки. Зарплату можно указать в калькуляторе.'},
-    replacement_risk_percent: replacementRisk,
-    scenario_tag: scenarioTag,
-    forecast_2026_2035: forecast,
-    ai_tasks: aiTasks,
-    human_tasks: humanTasks,
-    cost_comparison: {
-      employee_monthly_cost_rub: raw.cost_comparison?.employee_monthly_cost_rub ?? null,
-      ai_stack_monthly_cost_rub: raw.cost_comparison?.ai_stack_monthly_cost_rub ?? null,
-      ai_tools_examples: aiToolsExamples,
-    },
-    recommended_skills: recommendedSkills,
-  };
 }
 
 /* ==========================================================================
@@ -1096,12 +869,6 @@ const DOMAIN_FALLBACKS = [
   },
 ];
 
-function capitalizeTitle(text) {
-  const clean = text.trim().replace(/\s+/g, ' ');
-  if (!clean) return '';
-  return clean.charAt(0).toUpperCase() + clean.slice(1);
-}
-
 function applyGradeScaling(baseObj, detectedGrade, supportsGradeScaling) {
   const result = structuredClone(baseObj);
   if (!detectedGrade) {
@@ -1297,123 +1064,11 @@ function analyzeOffline(query, allowSector = false) {
   }),basis:'sector'};
 }
 
-// Some models emit formatted numbers (e.g. "12,5 %" or "90 000 ₽").
-function numeric(value, unit) {
-  if (typeof value === 'number') return value;
-  if (typeof value !== 'string') return NaN;
-  const text = value.trim().replace(unit,'').trim().replace(',','.');
-  return /^\d+(?:\.\d+)?$/.test(text) ? Number(text) : NaN;
-}
-
-function readSalary(raw) {
-  const values = Array.isArray(raw) ? raw : [raw?.min, raw?.median, raw?.max];
-  const [min, median, max] = values.map(v => numeric(
-    typeof v === 'string' ? v.replace(/(\d)\s+(?=\d{3}(?:\D|$))/g,'$1') : v, /(?:₽|руб\.?|RUB)$/iu
-  ));
-  if (values.length !== 3 || ![min,median,max].every(Number.isSafeInteger) ||
-      !(min >= 1000 && min < median && median < max && max <= 10000000)) return null;
-  return {min,median,max};
-}
-
-// Normalize relative durations in hundredths of a percentage point.
-// Assign rounding remainders deterministically so the visible shares add up to 100%.
-function taskWeights(tasks) {
-  const total = tasks.reduce((sum,t) => sum + t[2], 0);
-  const exact = tasks.map(t => 10000 * t[2] / total);
-  const units = exact.map(Math.floor);
-  const order = exact.map((x,i) => ({i, fraction:x - units[i]}))
-    .sort((a,b) => b.fraction - a.fraction);
-  const left = 10000 - units.reduce((a,b) => a+b,0);
-  for (const {i} of order.slice(0,left)) units[i]++;
-  return tasks.map((t,i) => [units[i]/100, t[3]]);
-}
-
-// Match a specialization across inflection, a single missed letter or transposition.
-function titleMatches(word, title) {
-  if (title.key.includes(word.slice(0, Math.min(word.length - 1, 5)))) return true;
-  return title.parts.some(other => {
-    if (Math.abs(other.length - word.length) > 1) return false;
-    let i = 0;
-    while (i < word.length && word[i] === other[i]) i++;
-    if (word.length !== other.length) {
-      return word.length > other.length ? word.slice(i+1) === other.slice(i)
-        : word.slice(i) === other.slice(i+1);
-    }
-    return word.slice(i+1) === other.slice(i+1) ||
-      (word[i] === other[i+1] && word[i+1] === other[i] && word.slice(i+2) === other.slice(i+2));
-  });
-}
-
-function decodeProfile(raw, job) {
-  const fail = () => { throw new ApiError('Получен неполный или неподходящий профиль.', 'SCHEMA'); };
-  if (raw.valid === false) return validateAndNormalizeData({is_valid_job:false,
-    error_message:'Не удалось подтвердить профессию. Укажите точное название и специализацию.'});
-  const label = v => typeof v === 'string' && v.trim().length > 1;
-  if (raw.valid!==true || !label(raw.title) || !label(raw.industry)
-      || ![raw.ai,raw.human].every(a=>Array.isArray(a) && a.length>=3 && a.length<=5)) fail();
-
-  const title = parseJob(raw.title);
-  if (!title || (job.candidate && title.key===job.key)) fail();
-  // Preserve specializations. A related occupation may have very different tasks.
-  const specialty = job.parts.find(w=>/^(стоматолог|терапевт|хирург|кардиолог|педиатр|психолог|ветеринар)$/.test(w));
-  if (specialty && !title.key.includes(specialty)) fail();
-  if (!job.parts.includes('хирург') && specialty && title.key.includes('хирург')) fail();
-  const significant = job.parts.filter(w=>w.length>=4 && !/^(?:врач|инженер|специалист|менеджер|мастер|сотрудник|работник)$/.test(w));
-  if (significant.length && significant.every(w=>/^[а-я]+$/u.test(w)) && /^[а-я ]+$/u.test(title.key)
-      && !significant.some(w=>titleMatches(w,title))) fail();
-
-  const tasks = [...raw.ai,...raw.human].map(row => {
-    if (!Array.isArray(row) || !label(row[0]) || !label(row[1])) fail();
-    const weight = numeric(row[2],/%$/);
-    const part = numeric(row[3],/%$/);
-    if (!(weight>0 && weight<=100 && part>=0 && part<=100)) fail();
-    return [sanitizeString(row[0],110),row[1],weight,part];
-  });
-  const fingerprint = rows => rows.map(t=>t.toLowerCase().replace(/ё/g,'е').replace(/[^\p{L}\p{N}]+/gu,'')).sort();
-  const taskNames = fingerprint(tasks.map(t=>t[0]));
-  if (new Set(taskNames).size!==tasks.length) fail();
-  for (const previous of analysisCache.values()) {
-    if (!previous.weights || parseJob(previous.profession.normalized_title)?.key===title.key) continue;
-    const previousNames = fingerprint([...previous.ai_tasks,...previous.human_tasks].map(t=>t.task));
-    if (taskNames.length===previousNames.length && taskNames.every((name,i)=>name===previousNames[i])) fail();
-  }
-  const weights=taskWeights(tasks);
-  const exposure=weights.reduce((sum,[share,part])=>sum+share*part,0)/100;
-  const tools=[...new Set(tasks.slice(0,raw.ai.length).map(t=>sanitizeString(t[1],75)))];
-  const skills=(Array.isArray(raw.skills) ? raw.skills : [])
-    .filter(s=>Array.isArray(s) && label(s[0]) && label(s[2]))
-    .map(([name,category,advice])=>({name,category,advice}));
-  if (!skills.length) {
-    // When advice is omitted, build practice suggestions from the concrete task pairs.
-    for (const [task,tool] of tasks.slice(0,2)) {
-      skills.push({name:tool, category:'ИИ-инструменты',
-        advice:'Сравните результат с ручной проверкой на задаче «' + task + '».'});
-    }
-    for (const [task,reason] of tasks.slice(raw.ai.length,raw.ai.length+2)) {
-      skills.push({name:task, category:'Профессиональные',advice:reason});
-    }
-  }
-  const result=validateAndNormalizeData({
-    is_valid_job:true,
-    profession:{normalized_title:capitalizeTitle(raw.title),industry:raw.industry,grade:job.grade||raw.grade},
-    salary:readSalary(raw.salary), replacement_risk_percent:exposure,
-    forecast_2026_2035:label(raw.forecast) ? raw.forecast :
-      'До 2035 года ИИ может ускорить задачу «' + tasks[0][0] +
-      '». Задача «' + tasks[raw.ai.length][0] + '» по-прежнему потребует участия человека.',
-    ai_tasks:tasks.slice(0,raw.ai.length).map(([task,ai_tool_type])=>({task,ai_tool_type})),
-    human_tasks:tasks.slice(raw.ai.length).map(([task,reason])=>({task,reason})),
-    recommended_skills:skills, cost_comparison:{ai_tools_examples:tools}
-  });
-  result.weights=weights;
-  if (job.candidate === title.key) result.correctedTitle = result.profession.normalized_title;
-  return result;
-}
-
 /* ==========================================================================
    СЕТЕВОЙ ЗАПРОС К LLM (через прокси server.js или напрямую)
    ========================================================================== */
 
-async function requestOnlineLLM(query, providerCfg, externalSignal, retry, timeoutMs) {
+async function requestOnlineLLM(query, providerCfg, externalSignal, retry, timeoutMs, refresh) {
   if (providerCfg.requiresKey && !API_CONFIG.apiKey) {
     throw new ApiError(
       `Для провайдера «${providerCfg.label}» не указан API-ключ.`,
@@ -1423,7 +1078,7 @@ async function requestOnlineLLM(query, providerCfg, externalSignal, retry, timeo
 
   const controller = new AbortController();
   let timedOut = false;
-  let reference;
+  let reference, managed=false;
 
   const timeoutId = setTimeout(() => {
     timedOut = true;
@@ -1465,7 +1120,7 @@ async function requestOnlineLLM(query, providerCfg, externalSignal, retry, timeo
     if (deployed) {
       response = await fetch('/api/analyze', {
         method:'POST', headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({query,retry:retry>0,format:retry===2?'json':'rows'}), signal:controller.signal
+        body: JSON.stringify({query,refresh,retry:retry>0}), signal:controller.signal
       });
       if ([404,405,501].includes(response.status)) response=null;
     } else if (canUseProxy) {
@@ -1495,6 +1150,7 @@ async function requestOnlineLLM(query, providerCfg, externalSignal, retry, timeo
       });
     }
 
+    managed = response.headers.get('X-Analysis-Managed')==='1';
     const id = response.headers.get('X-Occupation-Id');
     if (/^Q\d+$/.test(id)) reference = id;
     if (!response.ok) {
@@ -1510,11 +1166,16 @@ async function requestOnlineLLM(query, providerCfg, externalSignal, retry, timeo
     const payload = await response.json();
     const rawText = payload?.choices?.[0]?.message?.content || '';
     const parsed = parseModelOutput(rawText);
-    const result = decodeProfile(parsed,parseJob(query));
+    const result = decodeProfile(parsed,parseJob(query),analysisCache.values());
+    if (managed) {
+      result.provider = payload.provider==='nemotron' ? 'NVIDIA Nemotron' : 'Vireonix AI';
+      result.shared = payload.cached === true;
+    }
     if (/^Q\d+$/.test(payload.reference)) result.reference = payload.reference;
     return result;
   } catch (error) {
     if (error instanceof ApiError) {
+      if (managed) error.managed = true;
       if (reference) error.reference = reference;
       throw error;
     }
@@ -1537,16 +1198,16 @@ async function requestOnlineLLM(query, providerCfg, externalSignal, retry, timeo
 
 // Limit the whole operation, including retries. A transient parsing error or a
 // 502 is not evidence that the submitted title is invalid.
-async function analyzeOnline(job, provider, signal, onRetry) {
+async function analyzeOnline(job, provider, signal, onRetry, refresh) {
   const haveProfile = hasProfile(job) && API_CONFIG.autoOfflineFallback;
-  const deadline = Date.now() + (haveProfile ? 16000 : 62000);
+  const deadline = Date.now() + (haveProfile && !refresh ? 16000 : 62000);
   let unconfirmed, reference;
   for (let attempt=0; attempt<3; attempt++) {
     if (signal?.aborted) throw new ApiError('Запрос отменён.', 'ABORTED');
     try {
       const result = await requestOnlineLLM(job.source, provider, signal, attempt,
-        Math.min(API_CONFIG.timeoutMs, Math.max(1,deadline-Date.now())));
-      if (result.is_valid_job || haveProfile) return result;
+        Math.min(API_CONFIG.timeoutMs, Math.max(1,deadline-Date.now())), refresh);
+      if (result.is_valid_job || haveProfile || result.provider) return result;
       if (result.reference) reference = result.reference;
       if (unconfirmed || deadline-Date.now()<12000 || attempt===2) {
         if (reference) throw new ApiError('Нет данных по задачам подтверждённой профессии.', 'SCHEMA');
@@ -1557,7 +1218,7 @@ async function analyzeOnline(job, provider, signal, onRetry) {
       reference = e.reference || reference;
       if (reference) e.reference = reference;
       const transient = ['SCHEMA','PARSE','TIMEOUT'].includes(e.code) || [502,503,504].includes(e.status);
-      if (!transient || signal?.aborted || deadline-Date.now()<12000 || attempt===2 ||
+      if (e.managed || !transient || signal?.aborted || deadline-Date.now()<12000 || attempt===2 ||
           haveProfile) throw e;
       // Space retries and stop immediately when the user edits the search.
       if (e.status || e.code==='PARSE') await new Promise(resolve=>{
@@ -1604,12 +1265,14 @@ export async function analyzeProfession(rawQuery, options = {}) {
     return offline(null);
   const provider = API_PROVIDERS[API_CONFIG.provider] || API_PROVIDERS.vireonix;
   try {
-    const result = await analyzeOnline(job, provider, externalSignal, options.onRetry);
+    const result = await analyzeOnline(job, provider, externalSignal, options.onRetry, bypassCache);
     if (!result.is_valid_job && cached && API_CONFIG.autoOfflineFallback)
       throw new ApiError('Модель не подтвердила предыдущий результат.', 'SCHEMA');
     if (!result.is_valid_job && hasProfile(job) && API_CONFIG.autoOfflineFallback)
       return offline('Модель не подтвердила название. Найден точный профиль.');
-    result._meta = {mode:'online',providerLabel:'ИИ: ' + provider.label,fallbackReason:null};
+    result._meta = {mode:result.shared ? 'cache' : 'online',
+      providerLabel:(result.shared ? 'Из общего кэша · ' : 'ИИ: ') + (result.provider || provider.label),
+      fallbackReason:null};
     if (result.is_valid_job) {
       rememberProfile(query,result);
     }

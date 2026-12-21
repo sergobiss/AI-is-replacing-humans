@@ -149,9 +149,7 @@ function parseModelOutput(rawContent) {
   const lastBrace = cleaned.lastIndexOf('}');
 
   if (firstBrace === -1 || lastBrace === -1 || lastBrace <= firstBrace) {
-    const records = cleaned.split(/\r?\n/).length;
-    const columns = (cleaned.match(/\|/g)||[]).length;
-    throw new ApiError(`Не удалось прочитать профиль (строк: ${records}, разделителей: ${columns}, символов: ${cleaned.length}).`, 'PARSE');
+    throw new ApiError('Сервис ИИ не передал данные по задачам.', 'PARSE');
   }
 
   cleaned = cleaned.slice(firstBrace, lastBrace + 1);
@@ -1502,7 +1500,9 @@ async function analyzeOnline(job, provider, signal, onRetry) {
       reference = e.reference || reference;
       if (reference) e.reference = reference;
       const transient = ['SCHEMA','PARSE','TIMEOUT'].includes(e.code) || [502,503,504].includes(e.status);
-      if (!transient || signal?.aborted || deadline-Date.now()<12000 || attempt===2) throw e;
+      const haveProfile = roleIndex(job)!==-1 && API_CONFIG.autoOfflineFallback;
+      if (!transient || signal?.aborted || deadline-Date.now()<12000 || attempt===2 ||
+          (haveProfile && (attempt>0 || deadline-Date.now()<52000))) throw e;
       // Space retries and stop immediately when the user edits the search.
       if (e.status || e.code==='PARSE') await new Promise(resolve=>{
         const finish = () => {

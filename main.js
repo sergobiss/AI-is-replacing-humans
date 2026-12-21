@@ -193,8 +193,8 @@ function renderOverviewAndMetrics(data) {
     link.rel = 'noopener noreferrer';
     sourceNote.append('По вакансиям ',link,' на ' + date + ' медиана — ' + formatRub(advertised[1]) +
       '. Половина предложений — от ' + formatRub(advertised[0]) + ' до ' + formatRub(advertised[2]) +
-      '. Для примера считаем суммы начисленными и вычитаем ' + assumedTax +
-      '%. Регион, звание и надбавки могут изменить доход.');
+      '. Для расчёта на руки мы предположили, что суммы указаны до уплаты налога, и вычли ' + assumedTax +
+      '%. Фактический доход зависит от региона, опыта и условий работы.');
   }
   dom.salaryMin.textContent = salary.min ? formatRub(salary.min) : '';
   dom.salaryMedian.textContent = salary.median ? formatRub(salary.median) : '';

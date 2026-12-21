@@ -25,13 +25,13 @@
       <div class="container">
         <div class="hero__meta">
           <span class="meta-tag">Рынок труда РФ · 2026–2035</span>
-          <span class="meta-tag">Методология WEF · ILO · McKinsey · OECD</span>
+          <span class="meta-tag">Оценка по рабочим задачам</span>
         </div>
 
         <h1 class="hero__title">ИИ-анализатор профессий</h1>
         <p class="hero__subtitle">
-          Введите любую должность или грейд — система оценит рыночную зарплату,
-          индекс риска автоматизации, разложит задачи на «ИИ vs Человек» и рассчитает экономику штата.
+          Укажите профессию и, если нужно, уровень опыта. Система оценит зарплату и
+          возможности автоматизации, разделит задачи между человеком и ИИ и сравнит расходы.
         </p>
 
         <form id="search-form" class="search-form" novalidate>
@@ -153,6 +153,7 @@
 
             <!-- Прогноз 2026–2035 -->
             <div class="forecast-box">
+              <div id="estimate-note" class="forecast-text" style="margin-bottom:1rem"></div>
               <h3 class="metric-label">Прогноз трансформации (2026–2035)</h3>
               <p id="forecast-text" class="forecast-text"></p>
             </div>
@@ -313,31 +314,21 @@
 
           <div class="data-steps-grid">
             <article class="data-step">
-              <span class="pill-tag">1. Калибровочная база</span>
-              <h3 class="data-step__title">Исследования и открытые датасеты</h3>
-              <p class="data-step__text">
-                Отчёты WEF, ILO, McKinsey, OECD и датасет AI Job Threat Index (Kaggle) задают правила расчёта
-                в системном промпте и коэффициенты во встроенном движке, чтобы индекс риска (5–95%) и прогнозы
-                были обоснованными.
-              </p>
+              <span class="pill-tag">1. Запрос</span>
+              <h3 class="data-step__title">Профессия и уровень</h3>
+              <p class="data-step__text">Сайт проверяет ввод, исправляет частые опечатки и распознаёт уровень опыта. Например, «фронтендер джун» означает Junior Frontend. Уточните специальность, если у профессии несколько направлений.</p>
             </article>
 
             <article class="data-step">
-              <span class="pill-tag">2. Валидация запроса</span>
-              <h3 class="data-step__title">Нормализация и JSON-схема</h3>
-              <p class="data-step__text">
-                Введённая профессия и грейд проверяются на корректность, после чего нейросеть (или автономный
-                резерв при ограничениях сети) возвращает строго структурированный JSON-профиль специальности.
-              </p>
+              <span class="pill-tag">2. Онлайн-анализ</span>
+              <h3 class="data-step__title">Как считается индекс</h3>
+              <p class="data-step__text">ИИ оценивает восемь задач. Для каждой сайт умножает её долю в рабочем дне на долю времени, которую может сэкономить ИИ. Сумма даёт индекс в пределах 5–95%. Это оценка автоматизации задач, а не вероятность увольнения.</p>
             </article>
 
             <article class="data-step">
-              <span class="pill-tag">3. Отрисовка и расчёты</span>
-              <h3 class="data-step__title">Питание 5 модулей и кэш</h3>
-              <p class="data-step__text">
-                Полученный JSON-профиль строит зарплатную вилку, шкалу риска, задачи «ИИ vs Человек», формулы
-                калькулятора ФОТ (1–100 человек) и навигатор навыков, а сессионный кэш ускоряет повторные проверки.
-              </p>
+              <span class="pill-tag">3. Источник</span>
+              <h3 class="data-step__title">Откуда берутся цифры</h3>
+              <p class="data-step__text">Зарплаты и прогнозы оценивает модель. Если она недоступна, сайт ищет один из 16 готовых профилей или пяти отраслевых шаблонов. Для них зарплата и индекс заданы заранее и могут меняться с опытом. Без подходящего шаблона расчёт не выводится.</p>
             </article>
           </div>
         </section>
@@ -347,7 +338,7 @@
     <footer class="footer">
       <div class="container footer__inner">
         <p class="footer__text">
-          Оценки носят аналитический характер и откалиброваны по методологиям World Economic Forum, ILO, McKinsey Global Institute, OECD Employment Outlook и AI Job Threat Index (Kaggle).
+          WEF, ILO, McKinsey и OECD служат ориентирами для исследования. Сайт не загружает статистику вакансий в реальном времени. Все суммы и индексы приблизительны.
         </p>
       </div>
     </footer>

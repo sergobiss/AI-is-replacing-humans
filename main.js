@@ -186,6 +186,23 @@ function renderOverviewAndMetrics(data) {
   dom.riskBarFill.style.width = `${risk}%`;
   dom.riskBarFill.setAttribute('aria-valuenow', String(risk));
 
+  const note = document.getElementById('estimate-note');
+  note.replaceChildren();
+  if (data.weights) {
+    const details = createEl('details','');
+    details.append(createEl('summary','', 'Как рассчитан индекс ' + risk + '%'));
+    const tasks = [...data.ai_tasks,...data.human_tasks];
+    data.weights.forEach(([share,part],i) => {
+      const contribution = (share*part/100).toLocaleString('ru-RU',{maximumFractionDigits:2});
+      details.append(createEl('p','task-meta',tasks[i].task + ' · ' + share + '% времени × ' + part + '% автоматизации = ' + contribution + ' п. п.'));
+    });
+    details.append(createEl('p','task-meta','Сумма округлена до целого и ограничена шкалой 5–95%. Доли задач и зарплата оценены моделью.'));
+    note.append(details);
+  } else {
+    note.textContent = data.basis === 'sector'
+      ? 'Это ориентир для отрасли «' + profession.industry + '». Задачи, индекс и зарплата взяты из общего шаблона. Для оценки именно вашей специальности повторите запрос позже.'
+      : 'Оценка по готовому профилю с учётом уровня опыта. Зарплата и индекс заданы в учебной базе.';
+  }
   dom.forecastText.textContent = data.forecast_2026_2035;
 }
 
@@ -324,6 +341,7 @@ function renderDashboard(data) {
 }
 
 async function runAnalysis(query, { bypassCache = false } = {}) {
+  state.activeController?.abort();
   const trimmed = query.trim();
   if (!trimmed) {
     dom.searchInput.focus();
@@ -336,20 +354,19 @@ async function runAnalysis(query, { bypassCache = false } = {}) {
     return;
   }
 
-  if (state.activeController) {
-    state.activeController.abort();
-  }
-  state.activeController = new AbortController();
+  const controller = new AbortController();
+  state.activeController = controller;
   state.lastQuery = trimmed;
 
   setUIState('loading');
 
   try {
     const data = await analyzeProfession(trimmed, {
-      signal: state.activeController.signal,
+      signal: controller.signal,
       bypassCache,
     });
 
+    if (controller.signal.aborted) return;
     if (!data.is_valid_job) {
       setUIState('error', {
         type: 'validation',
@@ -362,7 +379,7 @@ async function runAnalysis(query, { bypassCache = false } = {}) {
 
     renderDashboard(data);
   } catch (error) {
-    if (error instanceof ApiError && error.code === 'ABORTED') {
+    if (controller.signal.aborted || (error instanceof ApiError && error.code === 'ABORTED')) {
       return;
     }
 
@@ -373,7 +390,7 @@ async function runAnalysis(query, { bypassCache = false } = {}) {
         title:
           error.code === 'VALIDATION'
             ? 'Проверьте запрос'
-            : 'Не удалось выполнить анализ',
+            : error.code === 'NO_PROFILE' ? 'Недостаточно данных' : 'Не удалось выполнить анализ',
         message: error.message,
         canRetry: isRetryable,
       });

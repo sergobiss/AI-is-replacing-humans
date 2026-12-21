@@ -12,7 +12,7 @@ const { exec } = require('child_process');
 const ROOT_DIR = __dirname;
 const START_PORT = Number(process.env.PORT) || 8080;
 const MAX_PORT = START_PORT + 20;
-const PROXY_TIMEOUT_MS = 12000;
+const PROXY_TIMEOUT_MS = 18000;
 
 const ALLOWED_PROXY_HOSTS = new Set([
   'vireonix.ai',

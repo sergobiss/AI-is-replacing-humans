@@ -95,7 +95,9 @@ function restoreProfile(query) {
     data.weights = saved.weights;
     if (/^Q\d+$/.test(saved.reference)) data.reference = saved.reference;
     if (saved.correctedTitle) data.correctedTitle = data.profession.normalized_title;
-    data._meta = {mode:'cache', providerLabel:'Предыдущий расчёт', fallbackReason:null};
+    if (Number.isSafeInteger(saved.savedAt) && saved.savedAt>0) data.savedAt=saved.savedAt;
+    data._meta = data.savedAt ? libraryMeta() :
+      {mode:'cache', providerLabel:'Предыдущий расчёт', fallbackReason:null};
     return data;
   } catch { return; }
 }
@@ -1070,6 +1072,54 @@ function analyzeOffline(query, allowSector = false) {
    СЕТЕВОЙ ЗАПРОС К LLM (через прокси server.js или напрямую)
    ========================================================================== */
 
+function deployedService() {
+  return API_CONFIG.useLocalServerProxy && API_CONFIG.provider==='vireonix' &&
+    typeof window!=='undefined' && /^https?:$/i.test(window.location.protocol) &&
+    !['localhost','127.0.0.1','[::1]'].includes(window.location.hostname);
+}
+
+function decodeAnswer(payload,query,managed) {
+  const rawText = payload?.choices?.[0]?.message?.content || '';
+  const parsed = parseModelOutput(rawText);
+  const result = decodeProfile(parsed,parseJob(query),analysisCache.values());
+  if (managed) {
+    result.provider = payload.provider==='nemotron' ? 'NVIDIA Nemotron' : 'Vireonix AI';
+    result.shared = payload.cached === true;
+    if (Number.isSafeInteger(payload.savedAt) && payload.savedAt>0) {
+      result.savedAt=payload.savedAt;
+      result.refreshFailed=payload.refreshFailed===true;
+    }
+  }
+  if (/^Q\d+$/.test(payload.reference)) result.reference = payload.reference;
+  return result;
+}
+
+function libraryMeta(refreshFailed=false) {
+  return {mode:'library',providerLabel:'Из общей базы · ИИ',
+    fallbackReason:refreshFailed ? 'Не удалось обновить расчёт' : null};
+}
+
+// A deliberate repeat search can be answered from this tab. The server
+// counts it only against its own record, without making another AI call.
+async function revisitProfile(query,signal) {
+  try {
+    const timeout=AbortSignal.timeout(2400);
+    const response=await fetch('/api/analyze',{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({query,revisit:true}),
+      signal:signal ? AbortSignal.any([signal,timeout]) : timeout
+    });
+    if (response.status===200 && response.headers.get('X-Analysis-Managed')==='1') {
+      const result=decodeAnswer(await response.json(),query,true);
+      if (result.is_valid_job && result.savedAt) {
+        result._meta=libraryMeta();
+        rememberProfile(query,result);
+        return result;
+      }
+    }
+  } catch { /* The existing result remains usable even if storage is down. */ }
+}
+
 async function requestOnlineLLM(query, providerCfg, externalSignal, retry, timeoutMs, refresh) {
   if (providerCfg.requiresKey && !API_CONFIG.apiKey) {
     throw new ApiError(
@@ -1117,9 +1167,7 @@ async function requestOnlineLLM(query, providerCfg, externalSignal, retry, timeo
   try {
     let response = null;
 
-    const deployed = canUseProxy && providerCfg===API_PROVIDERS.vireonix &&
-      !['localhost','127.0.0.1','[::1]'].includes(window.location.hostname);
-    if (deployed) {
+    if (deployedService()) {
       response = await fetch('/api/analyze', {
         method:'POST', headers:{'Content-Type':'application/json'},
         body: JSON.stringify({query,refresh,retry:retry>0}), signal:controller.signal
@@ -1166,15 +1214,7 @@ async function requestOnlineLLM(query, providerCfg, externalSignal, retry, timeo
     }
 
     const payload = await response.json();
-    const rawText = payload?.choices?.[0]?.message?.content || '';
-    const parsed = parseModelOutput(rawText);
-    const result = decodeProfile(parsed,parseJob(query),analysisCache.values());
-    if (managed) {
-      result.provider = payload.provider==='nemotron' ? 'NVIDIA Nemotron' : 'Vireonix AI';
-      result.shared = payload.cached === true;
-    }
-    if (/^Q\d+$/.test(payload.reference)) result.reference = payload.reference;
-    return result;
+    return decodeAnswer(payload,query,managed);
   } catch (error) {
     if (error instanceof ApiError) {
       if (managed) error.managed = true;
@@ -1248,7 +1288,16 @@ export async function analyzeProfession(rawQuery, options = {}) {
   const query=job.source.toLowerCase();
   if (externalSignal?.aborted) throw new ApiError('Запрос отменён.', 'ABORTED');
   const cached = analysisCache.get(query) || restoreProfile(query);
-  if (!sectorOnly && !bypassCache && cached) return structuredClone(cached);
+  if (!sectorOnly && !bypassCache && cached) {
+    if (!cached.savedAt && !API_CONFIG.forceOffline && deployedService()) {
+      const promoted=await revisitProfile(query,externalSignal);
+      if (externalSignal?.aborted) throw new ApiError('Запрос отменён.', 'ABORTED');
+      if (promoted) return promoted;
+    }
+    const result=structuredClone(cached);
+    if (result.savedAt) result._meta=libraryMeta();
+    return result;
+  }
 
   function offline(reason, allowSector=false) {
     const result = analyzeOffline(query, allowSector);
@@ -1272,7 +1321,7 @@ export async function analyzeProfession(rawQuery, options = {}) {
       throw new ApiError('Модель не подтвердила предыдущий результат.', 'SCHEMA');
     if (!result.is_valid_job && hasProfile(job) && API_CONFIG.autoOfflineFallback)
       return offline('Модель не подтвердила название. Найден точный профиль.');
-    result._meta = {mode:result.shared ? 'cache' : 'online',
+    result._meta = result.savedAt ? libraryMeta(result.refreshFailed) : {mode:result.shared ? 'cache' : 'online',
       providerLabel:(result.shared ? 'Из общего кэша · ' : 'ИИ: ') + (result.provider || provider.label),
       fallbackReason:null};
     if (result.is_valid_job) {
@@ -1285,7 +1334,7 @@ export async function analyzeProfession(rawQuery, options = {}) {
     console.warn('[api.js] Онлайн-анализ недоступен:', error.message);
     if (cached) {
       const result = structuredClone(cached);
-      result._meta = {mode:'cache', providerLabel:'Предыдущий расчёт',fallbackReason:error.message};
+      result._meta = result.savedAt ? libraryMeta(true) : {mode:'cache', providerLabel:'Предыдущий расчёт',fallbackReason:error.message};
       return result;
     }
     try {

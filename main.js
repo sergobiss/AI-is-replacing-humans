@@ -167,7 +167,8 @@ function renderOverviewAndMetrics(data) {
       meta.mode === 'online' ? 'source-badge--online' : 'source-badge--offline'
     }`;
     dom.sourceBadge.title = meta.fallbackReason ||
-      (meta.mode === 'online' ? 'Ответ модели'
+      (meta.mode === 'library' ? 'Сохранённая оценка ИИ для популярной профессии'
+        : meta.mode === 'online' ? 'Ответ модели'
         : meta.mode === 'cache' ? (data.shared ? 'Общий расчёт за последние 6 часов' : 'Последний успешный расчёт в этой вкладке') : 'Учебный пример из базы сайта');
   }
 
@@ -175,7 +176,8 @@ function renderOverviewAndMetrics(data) {
   dom.refreshBtn.title = 'Запросить новую оценку у ИИ';
   dom.refreshMessage.hidden = !meta?.fallbackReason;
   dom.refreshMessage.textContent = !meta?.fallbackReason ? '' :
-    meta.mode === 'cache' ? 'Обновить оценку не удалось. Показан предыдущий расчёт для этой профессии.'
+    meta.mode === 'library' ? 'ИИ не вернул новую оценку. Показан расчёт из общей базы.'
+      : meta.mode === 'cache' ? 'Обновить оценку не удалось. Показан предыдущий расчёт для этой профессии.'
       : 'ИИ не вернул новую оценку. Показан готовый профиль профессии.';
 
   dom.salaryMin.closest('.salary-tiers').hidden = !salary.median;
@@ -215,6 +217,10 @@ function renderOverviewAndMetrics(data) {
 
   const note = document.getElementById('estimate-note');
   note.replaceChildren();
+  if (data.savedAt) {
+    const date=new Date(data.savedAt).toLocaleDateString('ru-RU');
+    note.append(createEl('p','task-meta','Оценка ИИ сохранена в общей базе ' + date + '. Чтобы получить новую оценку, нажмите «Обновить расчёт».'));
+  }
   if (data.weights) {
     if (data.basis==='profile') note.append(createEl('p','task-meta',
       'Для расчёта взяли условную смену. Индекс показывает, какую долю рабочего времени мог бы сэкономить ИИ.'));

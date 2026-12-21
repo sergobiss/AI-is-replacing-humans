@@ -957,12 +957,14 @@ function hasProfile(job) {
 
 function fromReference(job, profile) {
   const {pay, title, industry, ai, human, forecast, skills} = profile;
-  const salary = pay.advertised.map(value=>Math.round(value*(100-pay.assumedTax)/100));
+  const salary = pay?.advertised.map(value=>Math.round(value*(100-pay.assumedTax)/100));
   const result = decodeProfile({valid:true, title, industry, ai, human, forecast, skills, salary},
     {...parseJob(title), grade:job.grade});
   result.basis = 'profile';
-  result.salary.format = 'на руки за месяц · оценка';
-  result.salary.source = {...pay, advertised:[...pay.advertised]};
+  if (pay) {
+    result.salary.format = 'на руки за месяц · оценка';
+    result.salary.source = {...pay, advertised:[...pay.advertised]};
+  }
   if (job.source.toLowerCase()===title.toLowerCase()) result.correctedTitle=title;
   return result;
 }
@@ -1261,7 +1263,7 @@ export async function analyzeProfession(rawQuery, options = {}) {
   if (API_CONFIG.forceOffline || sectorOnly) return offline(null,sectorOnly);
   // A sourced profile can be shown without waiting for the remote service.
   // Refresh always asks the model and can fall back to this same result.
-  if (!bypassCache && API_CONFIG.autoOfflineFallback && referenceProfile(job))
+  if (!bypassCache && API_CONFIG.autoOfflineFallback && referenceProfile(job)?.pay)
     return offline(null);
   const provider = API_PROVIDERS[API_CONFIG.provider] || API_PROVIDERS.vireonix;
   try {

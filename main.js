@@ -171,7 +171,7 @@ function renderOverviewAndMetrics(data) {
         : meta.mode === 'cache' ? (data.shared ? 'Общий расчёт за последние 6 часов' : 'Последний успешный расчёт в этой вкладке') : 'Учебный пример из базы сайта');
   }
 
-  dom.refreshBtn.textContent = salary.source ? 'Уточнить с ИИ' : 'Обновить расчёт';
+  dom.refreshBtn.textContent = data.basis==='profile' ? 'Уточнить с ИИ' : 'Обновить расчёт';
   dom.refreshBtn.title = 'Запросить новую оценку у ИИ';
   dom.refreshMessage.hidden = !meta?.fallbackReason;
   dom.refreshMessage.textContent = !meta?.fallbackReason ? '' :
@@ -216,7 +216,7 @@ function renderOverviewAndMetrics(data) {
   const note = document.getElementById('estimate-note');
   note.replaceChildren();
   if (data.weights) {
-    if (salary.source) note.append(createEl('p','task-meta',
+    if (data.basis==='profile') note.append(createEl('p','task-meta',
       'Для расчёта взяли условную смену. Индекс показывает, какую долю рабочего времени мог бы сэкономить ИИ.'));
     const details = createEl('details','');
     details.append(createEl('summary','', 'Как рассчитан индекс ' + risk + '%'));

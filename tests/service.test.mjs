@@ -66,3 +66,15 @@ test('queue overflow and wait timeout release pending jobs',async()=>{
   await first;
   assert.equal((await run(jobs[1])).provider,'vireonix');
 });
+
+test('backup permission error is cooled down, short primary retry can recover',async()=>{
+  const seen=[];
+  const run=createService({lookup,ask:async(job,_,provider,retry)=>{
+    seen.push(provider);
+    if(provider==='nemotron') throw Object.assign(Error(),{status:403});
+    if(!retry)throw Object.assign(Error(),{status:502});
+    return answer(job);
+  }});
+  for(const job of jobs.slice(0,2)) assert.equal((await run(job)).provider,'vireonix');
+  assert.equal(seen.filter(x=>x==='nemotron').length,1);
+});

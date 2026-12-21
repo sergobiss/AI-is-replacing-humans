@@ -62,5 +62,24 @@ test('последняя успешная оценка переживает пе
   assert.equal(fetch.mock.callCount(),1);
   await assert.rejects(fresh.analyzeProfession('фотограф интерьеров'),{code:'NO_PROFILE'});
   fresh.clearAnalysisCache();
-  await assert.rejects(fresh.analyzeProfession('Фотограф'),{code:'NO_PROFILE'});
+  assert.equal((await fresh.analyzeProfession('Фотограф'))._meta.mode,'offline');
+});
+
+test('дополнительные профили работают без Интернета и не используют отраслевые зарплаты',async t=>{
+  const {extraProfiles}=await import('../lib/extra-profiles.mjs');
+  t.mock.method(globalThis,'fetch',async()=>{throw new TypeError('offline')});
+  const titles=new Set(),tasks=new Set();
+  for(const entry of extraProfiles) {
+    for(const alias of entry.names){
+      const p=await analyzeProfession(alias);
+      assert.equal(p.basis,'profile');
+      assert.equal(p.profession.normalized_title,entry.title);
+      assert.equal(p.salary.median,null);
+      assert.equal(p.weights.length,6);
+      titles.add(p.profession.normalized_title);
+      tasks.add(JSON.stringify(p.ai_tasks));
+    }
+  }
+  assert.equal(titles.size,extraProfiles.length);
+  assert.equal(tasks.size,extraProfiles.length);
 });

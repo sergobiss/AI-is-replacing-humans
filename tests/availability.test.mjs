@@ -3,6 +3,39 @@ import assert from 'node:assert/strict';
 import {analyzeProfession,clearAnalysisCache} from '../api.js';
 import {occupationHint} from '../lib/occupation.mjs';
 import {parseJob} from '../lib/analysis.mjs';
+import {referenceProfile} from '../lib/profiles.mjs';
+import {decodeProfile} from '../lib/codec.mjs';
+
+test('бармен доступен сразу, в том числе при пяти одновременных запросах и сбое обновления',async t=>{
+  const fetch=t.mock.method(globalThis,'fetch',async()=>new Response(null,{status:502}));
+  const profiles=await Promise.all(['бармен',' БАРМЕН ','старший бармен','бармен-миксолог','bartender']
+    .map(q=>analyzeProfession(q)));
+  assert.equal(fetch.mock.callCount(),0);
+  for (const p of profiles) {
+    assert.equal(p.profession.normalized_title,'Бармен');
+    assert.equal(p.basis,'profile');
+    assert.equal(p.salary.median,67815);
+    assert.equal(p.salary.source.url,'https://finder.work/salaries/barmen');
+    assert.equal(new Set([...p.ai_tasks,...p.human_tasks].map(row=>row.task)).size,8);
+    assert.equal(p.weights.reduce((n,[v])=>n+v,0),100);
+    assert.equal(p.replacement_risk_percent,13);
+  }
+  const updated=await analyzeProfession('бармен',{bypassCache:true});
+  assert.match(updated._meta.fallbackReason,/502/);
+  assert.deepEqual(updated.salary,profiles[0].salary);
+  assert.deepEqual(updated.human_tasks,profiles[0].human_tasks);
+  const barista=await analyzeProfession('бариста');
+  assert.equal(barista.profession.normalized_title,'Бариста');
+  assert.notDeepEqual(barista.human_tasks,updated.human_tasks);
+  assert.equal(referenceProfile(parseJob('бармен-официант')),undefined);
+});
+
+test('ИИ может уточнить синоним, но не подменить бармена бариста',()=>{
+  const raw={valid:true,...referenceProfile(parseJob('бариста'))};
+  assert.equal(decodeProfile(raw,parseJob('кофевар')).profession.normalized_title,'Бариста');
+  for (const input of ['бармен','bartender','бартендер'])
+    assert.throws(()=>decodeProfile(raw,parseJob(input)),{code:'SCHEMA'});
+});
 
 test('точное совпадение даёт полный расчёт без сети',async t=>{
   const fetch = t.mock.method(globalThis,'fetch',async()=>{throw new Error('offline')});

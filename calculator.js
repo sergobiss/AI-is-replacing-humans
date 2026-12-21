@@ -18,21 +18,54 @@ fields.forEach(([id,title,v,unit,min,max],i)=>{
  $(i<5?'staffFields':'aiFields').append(l);
 });
 let period = 1;
-const context = readContext();
+let context = readContext();
 const draftKey = 'ai-job:calculator';
+let awaitingSalary = false;
+
 function readContext() {
-  let data;
+  const params = new URLSearchParams(location.hash.slice(1));
+  let saved;
+  try { saved = JSON.parse(sessionStorage.getItem('ai-job:context')); } catch {}
+  const source = params.has('job') ? Object.fromEntries(params) : saved;
+  if (typeof source?.job !== 'string' || !source.job.trim()) return null;
+  const job = source.job.trim().slice(0,100);
+  const amount = Number(source.net ?? (saved?.job === job ? saved.net : null));
+  const net = Number.isInteger(amount) && amount > 0 && amount <= 10000000 ? amount : null;
+  const staff = Number(source.staff);
+  return {
+    job, net,
+    staff: Number.isInteger(staff) && staff >= 1 && staff <= 100 ? staff : 1,
+    period: Number(source.period) === 12 ? 12 : 1
+  };
+}
+
+function rememberJob() {
+  if (!context) return;
+  try { sessionStorage.setItem('ai-job:context', JSON.stringify(context)); } catch {}
+}
+
+async function resolveSalary() {
+  const job = context.job;
+  awaitingSalary = true;
+  put('job-summary', 'Определяем зарплату для профессии «' + job + '». Можно ввести сумму вручную.');
   try {
-    data = location.hash.includes('job=')
-      ? Object.fromEntries(new URLSearchParams(location.hash.slice(1)))
-      : JSON.parse(sessionStorage.getItem('ai-job:context'));
-  } catch { return null; }
-  if (!data || typeof data.job !== 'string' || !data.job.trim()) return null;
-  const staff = Number(data.staff);
-  const net = Number(data.net);
-  if (!Number.isInteger(staff) || staff < 1 || staff > 100 ||
-      !Number.isInteger(net) || net < 1 || net > 10000000) return null;
-  return { job:data.job.slice(0,100), staff, net, period:Number(data.period)===12?12:1 };
+    const { analyzeProfession } = await import('./api.js');
+    const data = await analyzeProfession(job);
+    if (!data.is_valid_job) throw new Error('No estimate');
+    const amount = data.salary.median;
+    if (!Number.isInteger(amount) || amount < 1 || amount > 10000000) throw new Error('Invalid salary');
+    context.net = amount;
+    rememberJob();
+    if (!$('net').value) $('net').value = amount;
+    put('job-summary', 'Медианная зарплата по результатам анализа — ' + rub(amount) + ' в месяц.');
+    put('settings-note', 'Зарплату и остальные параметры можно изменить. Ставки и расходы заданы для примера.');
+  } catch {
+    put('job-summary', 'Нет оценки зарплаты для этого запроса. Уточните профессию на главной или введите сумму вручную.');
+  } finally {
+    awaitingSalary = false;
+    update();
+    saveDraft();
+  }
 }
 
 const fmt=(x,n=0)=>x.toLocaleString('ru-RU',{maximumFractionDigits:n});
@@ -41,7 +74,8 @@ const put=(id,t)=>$(id).textContent=t;
 function update(){
  const form=$('settings');
  const error=!form.checkValidity()?'Проверьте выделенные значения. Все поля должны быть заполнены.':+$('audit').value>+$('hours').value?'Проверка на человека не может превышать месячное рабочее время.':'';
- put('error',error);$('result').hidden=!!error;document.querySelector('details').hidden=!!error;
+ const missingSalary = context && !$('net').value;
+ put('error',missingSalary ? (awaitingSalary ? '' : 'Укажите зарплату на руки для расчёта.') : error);$('result').hidden=!!error;document.querySelector('details').hidden=!!error;
  if(error)return;
  const [net,tax,insurance,desk,hours,share,audit,license,api,setup]=fields.map(([id])=>Number($(id).value));
  const n=Number($('staff').value),fixed=form.elements.mode.value==='fixed';
@@ -95,10 +129,17 @@ function initialize(restore) {
   form.reset();
   let months = context?.period ?? 1;
   if (context) {
-    put('profession',context.job);
+    put('profession','Профессия — ' + context.job);
     $('staff').value = context.staff;
-    $('net').value = context.net;
-    put('settings-note','Стартовая зарплата — медиана из анализа (' + rub(context.net) + '). Остальные затраты и ставки заданы для примера.');
+    $('net').value = context.net ?? '';
+    if (context.net) {
+      put('job-summary', 'Медианная зарплата по результатам анализа — ' + rub(context.net) + ' в месяц.');
+      put('settings-note','Зарплату и остальные параметры можно изменить. Ставки и расходы заданы для примера.');
+    } else {
+      put('settings-note','Укажите зарплату на руки. Остальные параметры можно изменить.');
+    }
+  } else {
+    put('profession', 'Пример для бухгалтерии');
   }
   if (restore) {
     let draft;
@@ -129,4 +170,6 @@ window.addEventListener('pageshow', event => {
     else initialize(true);
   }
 });
+rememberJob();
+if (context && !context.net) resolveSalary();
 initialize(true);

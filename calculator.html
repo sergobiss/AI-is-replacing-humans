@@ -22,14 +22,14 @@
     </nav>
   <main>
     <div class="context-row">
-      <b id="profession">Пример для бухгалтерии</b>
+      <b id="profession" aria-live="polite"></b>
       <div>
         <a href="./index.html#job-input">Выбрать профессию</a>
         <button class="reset" id="reset" type="button">↺ Сбросить</button>
       </div>
     </div>
     <article>
-<header><div><h1>Калькулятор затрат на ИИ</h1><p>Сравнение расходов при одинаковом объёме работы</p></div>
+<header><div><h1>Калькулятор затрат на ИИ</h1><p id="job-summary" role="status">Сравнение расходов при одинаковом объёме работы</p></div>
 <div class="segment" role="group" aria-label="Период с начала внедрения"><button aria-pressed="true" id="month">За месяц</button><button aria-pressed="false" id="year">За год</button></div></header>
 <form id="settings">
 <div class="row"><label for="staff">Количество сотрудников</label><div class="controls"><input type="range" min="1" max="100" value="5" id="slide" aria-label="Размер команды"><input id="staff" type="number" value="5" min="1" max="100" required></div></div>

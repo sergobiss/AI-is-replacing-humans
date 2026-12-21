@@ -217,22 +217,29 @@ function renderAiToolsList(tools) {
   dom.aiToolsList.replaceChildren(fragment);
 }
 
-function prepareCalculator(data) {
-  // Новое сравнение начинается с одного сотрудника за месяц.
-  const context = {
-    job: data.profession.normalized_title,
-    net: data.salary.median,
-    staff: 1,
-    period: 1
-  };
-  try {
-    sessionStorage.setItem('ai-job:context', JSON.stringify(context));
-  } catch {
-    const hash = new URLSearchParams(context).toString();
-    document.querySelectorAll('a[href^="./calculator.html"]').forEach(link => {
-      link.href = './calculator.html#' + hash;
-    });
+// Keep both links current, including a middle-click or opening in a new tab.
+// The fragment is local to the browser and is not included in HTTP requests.
+const calculatorLinks = document.querySelectorAll('a[href^="./calculator.html"]');
+let analyzedJob = null;
+
+function syncCalculatorLinks() {
+  const job = dom.searchInput.value.trim();
+  const params = new URLSearchParams();
+  if (job) {
+    params.set('job', job);
+    if (analyzedJob?.job === job) params.set('net', analyzedJob.net);
   }
+  for (const link of calculatorLinks) {
+    link.href = job ? './calculator.html#' + params : './calculator.html';
+  }
+}
+
+function prepareCalculator(data) {
+  analyzedJob = { job: state.lastQuery, net: data.salary.median };
+  try {
+    sessionStorage.setItem('ai-job:context', JSON.stringify(analyzedJob));
+  } catch { /* The fragment also works when storage is disabled. */ }
+  syncCalculatorLinks();
 }
 
 function renderSkillsGrid() {
@@ -312,6 +319,7 @@ async function runAnalysis(query, { bypassCache = false } = {}) {
   const controller = new AbortController();
   state.activeController = controller;
   state.lastQuery = trimmed;
+  syncCalculatorLinks();
 
   setUIState('loading');
 
@@ -421,7 +429,13 @@ function bindEvents() {
     });
   }
 
+  dom.searchInput.addEventListener('input', syncCalculatorLinks);
+  window.addEventListener('pageshow', syncCalculatorLinks);
+  for (const link of calculatorLinks) {
+    link.addEventListener('click', syncCalculatorLinks);
+  }
   initFromUrlQuery();
+  syncCalculatorLinks();
 }
 
 // Гарантированная инициализация независимо от состояния загрузки документа

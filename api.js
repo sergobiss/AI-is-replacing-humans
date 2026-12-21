@@ -1293,11 +1293,11 @@ function decodeProfile(raw, job) {
   if (raw.valid === false) return validateAndNormalizeData({is_valid_job:false,
     error_message:'Не удалось подтвердить профессию. Укажите точное название и специализацию.'});
   const label = v => typeof v === 'string' && v.trim().length > 1;
-  if (raw.valid!==true || !label(raw.title) || !label(raw.industry) || !label(raw.forecast)
+  if (raw.valid!==true || !label(raw.title) || !label(raw.industry)
       || ![raw.ai,raw.human].every(a=>Array.isArray(a) && a.length>=3 && a.length<=5)) fail();
 
   const title = parseJob(raw.title);
-  if (!title) fail();
+  if (!title || (job.candidate && title.key===job.key)) fail();
   // Preserve specializations. A related occupation may have very different tasks.
   const specialty = job.parts.find(w=>/^(стоматолог|терапевт|хирург|кардиолог|педиатр|психолог|ветеринар)$/.test(w));
   if (specialty && !title.key.includes(specialty)) fail();
@@ -1319,7 +1319,7 @@ function decodeProfile(raw, job) {
   for (const previous of analysisCache.values()) {
     if (!previous.weights || parseJob(previous.profession.normalized_title)?.key===title.key) continue;
     const previousNames = fingerprint([...previous.ai_tasks,...previous.human_tasks].map(t=>t.task));
-    if (taskNames.every((name,i)=>name===previousNames[i])) fail();
+    if (taskNames.length===previousNames.length && taskNames.every((name,i)=>name===previousNames[i])) fail();
   }
   const weights=taskWeights(tasks);
   const exposure=weights.reduce((sum,[share,part])=>sum+share*part,0)/100;
@@ -1341,12 +1341,15 @@ function decodeProfile(raw, job) {
     is_valid_job:true,
     profession:{normalized_title:capitalizeTitle(raw.title),industry:raw.industry,grade:job.grade||raw.grade},
     salary:readSalary(raw.salary), replacement_risk_percent:exposure,
-    forecast_2026_2035:raw.forecast,
+    forecast_2026_2035:label(raw.forecast) ? raw.forecast :
+      'До 2035 года ИИ может ускорить задачу «' + tasks[0][0] +
+      '». Задача «' + tasks[raw.ai.length][0] + '» по-прежнему потребует участия человека.',
     ai_tasks:tasks.slice(0,raw.ai.length).map(([task,ai_tool_type])=>({task,ai_tool_type})),
     human_tasks:tasks.slice(raw.ai.length).map(([task,reason])=>({task,reason})),
     recommended_skills:skills, cost_comparison:{ai_tools_examples:tools}
   });
   result.weights=weights;
+  if (job.candidate === title.key) result.correctedTitle = result.profession.normalized_title;
   return result;
 }
 
@@ -1354,7 +1357,7 @@ function decodeProfile(raw, job) {
    СЕТЕВОЙ ЗАПРОС К LLM (через прокси server.js или напрямую)
    ========================================================================== */
 
-async function requestOnlineLLM(query, providerCfg, externalSignal, retry = false) {
+async function requestOnlineLLM(query, providerCfg, externalSignal, retry, timeoutMs) {
   if (providerCfg.requiresKey && !API_CONFIG.apiKey) {
     throw new ApiError(
       `Для провайдера «${providerCfg.label}» не указан API-ключ.`,
@@ -1368,7 +1371,7 @@ async function requestOnlineLLM(query, providerCfg, externalSignal, retry = fals
   const timeoutId = setTimeout(() => {
     timedOut = true;
     controller.abort();
-  }, API_CONFIG.timeoutMs);
+  }, timeoutMs);
 
   const onExternalAbort = () => controller.abort();
   if (externalSignal) {
@@ -1468,6 +1471,28 @@ async function requestOnlineLLM(query, providerCfg, externalSignal, retry = fals
   }
 }
 
+// Limit the whole operation, including retries. A transient parsing error or a
+// 502 is not evidence that the submitted title is invalid.
+async function analyzeOnline(job, provider, signal, onRetry) {
+  const deadline = Date.now() + 62000;
+  let unconfirmed;
+  for (let attempt=0; attempt<3; attempt++) {
+    if (signal?.aborted) throw new ApiError('Запрос отменён.', 'ABORTED');
+    try {
+      const result = await requestOnlineLLM(job.source, provider, signal, attempt>0,
+        Math.min(API_CONFIG.timeoutMs, Math.max(1,deadline-Date.now())));
+      if (result.is_valid_job || roleIndex(job)!==-1) return result;
+      if (unconfirmed || deadline-Date.now()<12000 || attempt===2) return result;
+      unconfirmed = result;
+    } catch (e) {
+      const transient = ['SCHEMA','PARSE','TIMEOUT'].includes(e.code) || [502,503,504].includes(e.status);
+      if (!transient || signal?.aborted || deadline-Date.now()<12000 || attempt===2) throw e;
+      if (e.status) await new Promise(resolve=>setTimeout(resolve, 600 * (attempt+1)));
+    }
+    if (!signal?.aborted) onRetry?.();
+  }
+}
+
 /**
  * Основная функция анализа профессии с автоматическим переходом в офлайн-режим.
  */
@@ -1476,7 +1501,7 @@ export async function analyzeProfession(rawQuery, options = {}) {
 
   const job=parseJob(rawQuery);
   if (!job) throw new ApiError('Введите название профессии, например «Сварщик» или «Junior Frontend». Уберите вопросы и посторонние слова.', 'VALIDATION');
-  const query=job.query;
+  const query=job.source.toLowerCase();
   if (externalSignal?.aborted) throw new ApiError('Запрос отменён.', 'ABORTED');
   const cached = analysisCache.get(query);
   if (!sectorOnly && !bypassCache && cached) return structuredClone(cached);
@@ -1492,17 +1517,8 @@ export async function analyzeProfession(rawQuery, options = {}) {
 
   if (API_CONFIG.forceOffline || sectorOnly) return offline(null,sectorOnly);
   const provider = API_PROVIDERS[API_CONFIG.provider] || API_PROVIDERS.vireonix;
-  const start = Date.now();
   try {
-    let result;
-    try {
-      result = await requestOnlineLLM(query, provider, externalSignal);
-    } catch (e) {
-      // Only retry a quick transient failure or a malformed response. Respect 429 and aborts.
-      if (externalSignal?.aborted || Date.now()-start>16000 ||
-          !(e.code==='SCHEMA' || e.code==='PARSE' || e.status===502 || e.status===503)) throw e;
-      result = await requestOnlineLLM(query, provider, externalSignal, true);
-    }
+    const result = await analyzeOnline(job, provider, externalSignal, options.onRetry);
     if (!result.is_valid_job && roleIndex(job)!==-1 && API_CONFIG.autoOfflineFallback)
       return offline('Модель не подтвердила название. Найден точный профиль.');
     result._meta = {mode:'online',providerLabel:'ИИ: ' + provider.label,fallbackReason:null};

@@ -8,9 +8,10 @@ import { analyzeProfession, ApiError } from './api.js';
 const LOADING_MESSAGES = [
   'Проверяем и нормализуем название профессии…',
   'Запрашиваем аналитику ИИ по рынку РФ (2026)…',
-  'Декомпозируем рабочие задачи на ИИ и человека…',
+  'Определяем, в каких задачах поможет ИИ…',
   'Подбираем ИИ-инструменты для профессии…',
-  'Формируем навигатор устойчивых навыков…',
+  'Проверяем задачи и оценки времени…',
+  'Ответ модели занимает больше времени, чем обычно…',
 ];
 
 const RISK_LEVEL_MAP = {
@@ -114,7 +115,7 @@ function setUIState(mode, errorPayload = null) {
     let step = 0;
     dom.loadingText.textContent = LOADING_MESSAGES[0];
     state.loadingTimerId = setInterval(() => {
-      step = (step + 1) % LOADING_MESSAGES.length;
+      step = Math.min(step + 1, LOADING_MESSAGES.length - 1);
       dom.loadingText.textContent = LOADING_MESSAGES[step];
     }, 1800);
   }
@@ -231,8 +232,8 @@ function syncCalculatorLinks() {
   const job = dom.searchInput.value.trim();
   const params = new URLSearchParams();
   if (job) {
-    params.set('job', job);
-    if (analyzedJob?.job === job) {
+    params.set('job', analyzedJob?.input === job ? analyzedJob.job : job);
+    if (analyzedJob?.input === job) {
       if (analyzedJob.net) params.set('net', analyzedJob.net);
       else params.set('manual', '1');
     }
@@ -244,7 +245,7 @@ function syncCalculatorLinks() {
 
 function prepareCalculator(data) {
   const net = data.basis === 'sector' ? null : data.salary.median;
-  analyzedJob = { job: state.lastQuery, net, manual: !net };
+  analyzedJob = { input:state.lastQuery, job:data.correctedTitle || state.lastQuery, net, manual:!net };
   try {
     sessionStorage.setItem('ai-job:context', JSON.stringify(analyzedJob));
   } catch { /* The fragment also works when storage is disabled. */ }
@@ -336,6 +337,11 @@ async function runAnalysis(query, { bypassCache = false, sectorOnly = false } = 
     const data = await analyzeProfession(trimmed, {
       signal: controller.signal,
       bypassCache, sectorOnly,
+      onRetry() {
+        if (controller.signal.aborted) return;
+        stopLoadingMessages();
+        dom.loadingText.textContent = 'Уточняем специальность и проверяем задачи повторно…';
+      },
     });
 
     if (controller.signal.aborted) return;

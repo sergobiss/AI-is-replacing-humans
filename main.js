@@ -1,6 +1,6 @@
 /**
  * main.js — Контроллер главной страницы ИИ-анализатора профессий (2026–2035)
- * Связывает форму поиска, api.js, рендеринг 5 модулей, калькулятор затрат и автозапуск по ?job=...
+ * Связывает форму поиска, api.js, рендеринг 5 модулей, переход к калькулятору и автозапуск по ?job=...
  */
 
 import { analyzeProfession, ApiError } from './api.js';
@@ -9,7 +9,7 @@ const LOADING_MESSAGES = [
   'Проверяем и нормализуем название профессии…',
   'Запрашиваем аналитику ИИ по рынку РФ (2026)…',
   'Декомпозируем рабочие задачи на ИИ и человека…',
-  'Рассчитываем экономику штата и стек инструментов…',
+  'Подбираем ИИ-инструменты для профессии…',
   'Формируем навигатор устойчивых навыков…',
 ];
 
@@ -31,15 +31,11 @@ const CURRENCY_FORMATTER = new Intl.NumberFormat('ru-RU', {
   maximumFractionDigits: 0,
 });
 
-const NUMBER_FORMATTER = new Intl.NumberFormat('ru-RU');
-
 const state = {
   activeController: null,
   loadingTimerId: null,
   lastQuery: '',
   currentData: null,
-  staffCount: 1,
-  periodMonths: 1,
   skillFilter: 'Все',
 };
 
@@ -74,16 +70,6 @@ const dom = {
   aiTasksList: document.getElementById('ai-tasks-list'),
   humanTasksList: document.getElementById('human-tasks-list'),
 
-  staffRange: document.getElementById('staff-range'),
-  staffNumber: document.getElementById('staff-number'),
-  periodToggle: document.getElementById('period-toggle'),
-  employeeTotalCost: document.getElementById('employee-total-cost'),
-  aiStackTotalCost: document.getElementById('ai-stack-total-cost'),
-  employeeCostBar: document.getElementById('employee-cost-bar'),
-  aiStackCostBar: document.getElementById('ai-stack-cost-bar'),
-  savingsLabel: document.getElementById('savings-label'),
-  savingsValue: document.getElementById('savings-value'),
-  savingsPercent: document.getElementById('savings-percent'),
   aiToolsList: document.getElementById('ai-tools-list'),
 
   skillsFilterContainer: document.getElementById('skills-filter'),
@@ -99,12 +85,6 @@ function createEl(tag, className = '', text = '') {
   if (className) el.className = className;
   if (text) el.textContent = text;
   return el;
-}
-
-function clampStaffCount(value) {
-  const parsed = Number.parseInt(value, 10);
-  if (!Number.isFinite(parsed) || parsed < 1) return 1;
-  return Math.min(100, parsed);
 }
 
 function stopLoadingMessages() {
@@ -237,18 +217,13 @@ function renderAiToolsList(tools) {
   dom.aiToolsList.replaceChildren(fragment);
 }
 
-function updateCostCalculator() {
-  if (!state.currentData) return;
-
-  const { employee_monthly_cost_rub: empMonthly, ai_stack_monthly_cost_rub: aiMonthly } =
-    state.currentData.cost_comparison;
-
-  // Carry the current estimate to the detailed calculator without sending it to the server.
+function prepareCalculator(data) {
+  // Новое сравнение начинается с одного сотрудника за месяц.
   const context = {
-    job: state.currentData.profession.normalized_title,
-    net: state.currentData.salary.median,
-    staff: state.staffCount,
-    period: state.periodMonths
+    job: data.profession.normalized_title,
+    net: data.salary.median,
+    staff: 1,
+    period: 1
   };
   try {
     sessionStorage.setItem('ai-job:context', JSON.stringify(context));
@@ -257,42 +232,6 @@ function updateCostCalculator() {
     document.querySelectorAll('a[href^="./calculator.html"]').forEach(link => {
       link.href = './calculator.html#' + hash;
     });
-  }
-
-  const multiplier = state.staffCount * state.periodMonths;
-  const employeeTotal = empMonthly * multiplier;
-  const aiStackTotal = aiMonthly * multiplier;
-  const diff = employeeTotal - aiStackTotal;
-
-  dom.staffRange.value = String(state.staffCount);
-  dom.staffNumber.value = String(state.staffCount);
-
-  dom.employeeTotalCost.textContent = formatRub(employeeTotal);
-  dom.aiStackTotalCost.textContent = formatRub(aiStackTotal);
-
-  const maxCost = Math.max(employeeTotal, aiStackTotal, 1);
-  dom.employeeCostBar.style.width = `${Math.round((employeeTotal / maxCost) * 100)}%`;
-  dom.aiStackCostBar.style.width = `${Math.round((aiStackTotal / maxCost) * 100)}%`;
-
-  const periodLabel = state.periodMonths === 12 ? 'в год' : 'в месяц';
-  const staffWord =
-    state.staffCount === 1
-      ? '1 сотрудника'
-      : `${NUMBER_FORMATTER.format(state.staffCount)} сотрудников`;
-
-  if (diff >= 0) {
-    const pct = employeeTotal > 0 ? Math.round((diff / employeeTotal) * 100) : 0;
-    dom.savingsLabel.textContent = `Потенциальная экономия ${periodLabel} (${staffWord})`;
-    dom.savingsValue.textContent = formatRub(diff);
-    dom.savingsValue.className = 'savings-value savings-positive';
-    dom.savingsPercent.textContent = `−${pct}% к расходам на ФОТ`;
-  } else {
-    const overpay = Math.abs(diff);
-    const pct = employeeTotal > 0 ? Math.round((overpay / employeeTotal) * 100) : 0;
-    dom.savingsLabel.textContent = `Дополнительные расходы ${periodLabel} (${staffWord})`;
-    dom.savingsValue.textContent = `+${formatRub(overpay)}`;
-    dom.savingsValue.className = 'savings-value savings-negative';
-    dom.savingsPercent.textContent = `+${pct}% к текущим затратам`;
   }
 }
 
@@ -348,7 +287,7 @@ function renderDashboard(data) {
   renderOverviewAndMetrics(data);
   renderTasksDecomposition(data.ai_tasks, data.human_tasks);
   renderAiToolsList(data.cost_comparison.ai_tools_examples);
-  updateCostCalculator();
+  prepareCalculator(data);
   resetSkillFilter();
   renderSkillsGrid();
 
@@ -461,43 +400,6 @@ function bindEvents() {
       if (state.lastQuery) {
         runAnalysis(state.lastQuery, { bypassCache: true });
       }
-    });
-  }
-
-  dom.staffRange.addEventListener('input', (event) => {
-    state.staffCount = clampStaffCount(event.target.value);
-    updateCostCalculator();
-  });
-
-  dom.staffNumber.addEventListener('input', (event) => {
-    if (event.target.value === '') return;
-    state.staffCount = clampStaffCount(event.target.value);
-    updateCostCalculator();
-  });
-
-  dom.staffNumber.addEventListener('blur', (event) => {
-    state.staffCount = clampStaffCount(event.target.value);
-    updateCostCalculator();
-  });
-
-  if (dom.periodToggle) {
-    dom.periodToggle.addEventListener('click', (event) => {
-      const btn = event.target.closest('[data-period-months]');
-      if (!btn) return;
-
-      const months = Number(btn.dataset.periodMonths) === 12 ? 12 : 1;
-      if (months === state.periodMonths) return;
-
-      state.periodMonths = months;
-      dom.periodToggle
-        .querySelectorAll('[data-period-months]')
-        .forEach((item) => {
-          const active = item === btn;
-          item.classList.toggle('is-active', active);
-          item.setAttribute('aria-pressed', String(active));
-        });
-
-      updateCostCalculator();
     });
   }
 

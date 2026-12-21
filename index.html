@@ -32,7 +32,7 @@
         <h1 class="hero__title">ИИ-анализатор профессий</h1>
         <p class="hero__subtitle">
           Укажите профессию и, если нужно, уровень опыта. Система оценит зарплату и
-          возможности автоматизации, разделит задачи между человеком и ИИ и сравнит расходы.
+          возможности автоматизации, разделит задачи между человеком и ИИ и подберёт инструменты.
         </p>
 
         <form id="search-form" class="search-form" novalidate>
@@ -184,93 +184,10 @@
             </div>
           </section>
 
-          <!-- МОДУЛЬ 4: Интерактивный калькулятор затрат (Сотрудник vs ИИ) -->
-          <section class="panel" aria-labelledby="calc-heading">
-            <div class="panel-header panel-header--row">
-              <div>
-                <h2 id="calc-heading" class="panel-title">Быстрое сравнение затрат</h2>
-                <p class="panel-subtitle">Ориентировочная стоимость штата и ИИ-инструментов по данным профиля</p>
-              </div>
-
-              <div id="period-toggle" class="segmented-control" role="group" aria-label="Период расчёта">
-                <button
-                  type="button"
-                  class="segmented-btn is-active"
-                  data-period-months="1"
-                  aria-pressed="true"
-                >
-                  За месяц
-                </button>
-                <button
-                  type="button"
-                  class="segmented-btn"
-                  data-period-months="12"
-                  aria-pressed="false"
-                >
-                  За год
-                </button>
-              </div>
-            </div>
-
-            <div class="calc-controls">
-              <label for="staff-range" class="calc-controls__label">
-                Количество сотрудников на должности
-              </label>
-              <div class="calc-inputs">
-                <input
-                  id="staff-range"
-                  class="range-slider"
-                  type="range"
-                  min="1"
-                  max="100"
-                  step="1"
-                  value="1"
-                >
-                <input
-                  id="staff-number"
-                  class="number-input"
-                  type="number"
-                  min="1"
-                  max="100"
-                  step="1"
-                  value="1"
-                  aria-label="Количество сотрудников числом"
-                >
-              </div>
-            </div>
-
-            <div class="calc-layout">
-              <div class="cost-bars">
-                <div class="cost-row">
-                  <div class="cost-row__head">
-                    <span class="cost-row__label">Содержание штата (ФОТ + налоги + рабочее место)</span>
-                    <strong id="employee-total-cost" class="cost-row__value"></strong>
-                  </div>
-                  <div class="cost-track">
-                    <div id="employee-cost-bar" class="cost-bar cost-bar--employee"></div>
-                  </div>
-                </div>
-
-                <div class="cost-row">
-                  <div class="cost-row__head">
-                    <span class="cost-row__label">Стек ИИ-инструментов (подписки + токены + валидация)</span>
-                    <strong id="ai-stack-total-cost" class="cost-row__value"></strong>
-                  </div>
-                  <div class="cost-track">
-                    <div id="ai-stack-cost-bar" class="cost-bar cost-bar--ai"></div>
-                  </div>
-                </div>
-              </div>
-
-              <div class="savings-box">
-                <span id="savings-label" class="savings-label"></span>
-                <strong id="savings-value" class="savings-value"></strong>
-                <span id="savings-percent" class="savings-percent"></span>
-              </div>
-            </div>
-
+          <!-- МОДУЛЬ 4: Подробный расчёт и ИИ-инструменты -->
+          <section class="panel" aria-label="Расходы и ИИ-инструменты">
             <div class="calculator-link">
-              <p>Чтобы учесть оклады, время проверки и разовые расходы на внедрение, откройте подробный расчёт.</p>
+              <p>Для подробного расчёта затрат на сотрудников и внедрение ИИ откройте калькулятор. Профессия и зарплата подставятся автоматически.</p>
               <a class="btn btn--primary" href="./calculator.html">Открыть калькулятор →</a>
             </div>
 

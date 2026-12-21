@@ -68,7 +68,7 @@ export const API_CONFIG = {
   forceOffline: false, // Поставьте true для мгновенной работы без сетевых попыток
   temperature: 0.2,
   maxTokens: 3200,
-  timeoutMs: 61000,
+  timeoutMs: 82000,
 };
 
 const analysisCache = new Map();
@@ -1200,7 +1200,7 @@ async function requestOnlineLLM(query, providerCfg, externalSignal, retry, timeo
 // 502 is not evidence that the submitted title is invalid.
 async function analyzeOnline(job, provider, signal, onRetry, refresh) {
   const haveProfile = hasProfile(job) && API_CONFIG.autoOfflineFallback;
-  const deadline = Date.now() + (haveProfile && !refresh ? 16000 : 62000);
+  const deadline = Date.now() + (haveProfile && !refresh ? 16000 : 82000);
   let unconfirmed, reference;
   for (let attempt=0; attempt<3; attempt++) {
     if (signal?.aborted) throw new ApiError('Запрос отменён.', 'ABORTED');

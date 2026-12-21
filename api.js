@@ -64,7 +64,7 @@ export const API_CONFIG = {
   autoOfflineFallback: true, // Автоматически переходить в офлайн-режим при блокировке сети
   forceOffline: false, // Поставьте true для мгновенной работы без сетевых попыток
   temperature: 0.2,
-  maxTokens: 2000,
+  maxTokens: 3200,
   timeoutMs: 46500,
 };
 
@@ -110,7 +110,28 @@ function sanitizeString(value, maxLength = 300) {
     : cleaned;
 }
 
-function safeParseJSON(rawContent) {
+function parseRows(text) {
+  const result = { valid:true, ai:[], human:[], skills:[] };
+  if (/^INVALID[.!]?$/i.test(text)) return {valid:false};
+  for (const line of text.split(/\r?\n/)) {
+    const cells = line.trim().replace(/^[\s|*\d.\-)]+/,'').replace(/\|$/,'').split('|')
+      .map(s=>s.trim().replace(/^\*\*|\*\*$/g,'').trim());
+    const [tag,...values] = cells;
+    switch (tag.toUpperCase().replace(/[:\s\d]+$/,'')) {
+      case 'P': case 'Р':
+        if (result.title) return null;
+        [result.title, result.industry, ...result.salary]=values;
+        break;
+      case 'A': case 'А': case 'AI': result.ai.push(values); break;
+      case 'H': case 'Н': case 'HUMAN': result.human.push(values); break;
+      case 'S': result.skills.push(values); break;
+      case 'F': result.forecast=values.join(' '); break;
+    }
+  }
+  return result.title ? result : null;
+}
+
+function parseModelOutput(rawContent) {
   if (typeof rawContent !== 'string' || !rawContent.trim()) {
     throw new ApiError('Сервер вернул пустой ответ.', 'PARSE');
   }
@@ -122,6 +143,8 @@ function safeParseJSON(rawContent) {
     .replace(/\s*```$/i, '')
     .trim();
 
+  const rows = parseRows(cleaned);
+  if (rows) return rows;
   const firstBrace = cleaned.indexOf('{');
   const lastBrace = cleaned.lastIndexOf('}');
 
@@ -219,7 +242,7 @@ function validateAndNormalizeData(raw) {
         .slice(0, 5)
     : [];
 
-  if (aiTasks.length < 4 || humanTasks.length < 4) {
+  if (aiTasks.length < 3 || humanTasks.length < 3) {
     throw new ApiError('Неполная декомпозиция задач.', 'SCHEMA');
   }
 
@@ -246,8 +269,8 @@ function validateAndNormalizeData(raw) {
         .slice(0, 5)
     : [];
 
-  if (recommendedSkills.length < 2 || aiToolsExamples.length < 1) {
-    throw new ApiError('Отсутствует блок рекомендуемых навыков.', 'SCHEMA');
+  if (aiToolsExamples.length < 1) {
+    throw new ApiError('Отсутствуют типы инструментов.', 'SCHEMA');
   }
 
   return {
@@ -1271,7 +1294,7 @@ function decodeProfile(raw, job) {
     error_message:'Не удалось подтвердить профессию. Укажите точное название и специализацию.'});
   const label = v => typeof v === 'string' && v.trim().length > 1;
   if (raw.valid!==true || !label(raw.title) || !label(raw.industry) || !label(raw.forecast)
-      || ![raw.ai,raw.human].every(a=>Array.isArray(a) && a.length===4)) fail();
+      || ![raw.ai,raw.human].every(a=>Array.isArray(a) && a.length>=3 && a.length<=5)) fail();
 
   const title = parseJob(raw.title);
   if (!title) fail();
@@ -1300,17 +1323,27 @@ function decodeProfile(raw, job) {
   }
   const weights=taskWeights(tasks);
   const exposure=weights.reduce((sum,[share,part])=>sum+share*part,0)/100;
-  const tools=[...new Set(tasks.slice(0,4).map(t=>sanitizeString(t[1],75)))];
+  const tools=[...new Set(tasks.slice(0,raw.ai.length).map(t=>sanitizeString(t[1],75)))];
   const skills=(Array.isArray(raw.skills) ? raw.skills : [])
     .filter(s=>Array.isArray(s) && label(s[0]) && label(s[2]))
     .map(([name,category,advice])=>({name,category,advice}));
+  if (!skills.length) {
+    // When advice is omitted, build practice suggestions from the concrete task pairs.
+    for (const [task,tool] of tasks.slice(0,2)) {
+      skills.push({name:tool, category:'ИИ-инструменты',
+        advice:'Сравните результат с ручной проверкой на задаче «' + task + '».'});
+    }
+    for (const [task,reason] of tasks.slice(raw.ai.length,raw.ai.length+2)) {
+      skills.push({name:task, category:'Профессиональные',advice:reason});
+    }
+  }
   const result=validateAndNormalizeData({
     is_valid_job:true,
     profession:{normalized_title:capitalizeTitle(raw.title),industry:raw.industry,grade:job.grade||raw.grade},
     salary:readSalary(raw.salary), replacement_risk_percent:exposure,
     forecast_2026_2035:raw.forecast,
-    ai_tasks:tasks.slice(0,4).map(([task,ai_tool_type])=>({task,ai_tool_type})),
-    human_tasks:tasks.slice(4).map(([task,reason])=>({task,reason})),
+    ai_tasks:tasks.slice(0,raw.ai.length).map(([task,ai_tool_type])=>({task,ai_tool_type})),
+    human_tasks:tasks.slice(raw.ai.length).map(([task,reason])=>({task,reason})),
     recommended_skills:skills, cost_comparison:{ai_tools_examples:tools}
   });
   result.weights=weights;
@@ -1414,7 +1447,7 @@ async function requestOnlineLLM(query, providerCfg, externalSignal, retry = fals
 
     const payload = await response.json();
     const rawText = payload?.choices?.[0]?.message?.content || '';
-    const parsed = safeParseJSON(rawText);
+    const parsed = parseModelOutput(rawText);
     return decodeProfile(parsed,parseJob(query));
   } catch (error) {
     if (error instanceof ApiError) throw error;

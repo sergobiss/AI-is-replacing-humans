@@ -151,3 +151,15 @@ test('the fifth deliberate search in the same tab can save a profile without mor
   assert.equal((await analyzeProfession('флорист')).salary.median,53000);
   assert.equal(calls,1);
 });
+test('a conditional retry reconciles quoted ETags but never switches to a newer file without reading its contents',async()=>{
+  let rev='abc';
+  const files=createProfileStore({
+    async get(){return {statusCode:200,blob:{etag:'"abc"'},stream:Response.json({hits:[1]}).body}},
+    async head(){return {etag:rev}},
+    async put(){throw new Error('Precondition failed: ETag mismatch.')},
+  });
+  assert.equal(await files.write('key',{},'old'),false);
+  assert.equal((await files.read('key',true)).etag,'abc');
+  rev='xyz';
+  assert.equal((await files.read('key',true)).etag,'"abc"');
+});

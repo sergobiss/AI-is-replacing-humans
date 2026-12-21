@@ -1,3 +1,4 @@
+import {referenceProfile} from './lib/profiles.mjs';
 import {parseJob,modelBody,SYSTEM_PROMPT} from './lib/analysis.mjs';
 export { SYSTEM_PROMPT };
 
@@ -76,6 +77,43 @@ const ALLOWED_SKILL_CATEGORIES = new Set([
 ]);
 
 const analysisCache = new Map();
+const sessionKey = 'ai-job:valid-profiles:v1';
+
+// Keep only successful online results, scoped to this tab and the full query.
+// A reload or a trip to the calculator should not lose a usable answer.
+function sessionResults() {
+  try {
+    const rows = JSON.parse(sessionStorage.getItem(sessionKey));
+    return Array.isArray(rows) ? rows.filter(row => row?.expires > Date.now()).slice(0,10) : [];
+  } catch { return []; }
+}
+
+function restoreProfile(query) {
+  const saved = sessionResults().find(row=>row.query===query)?.data;
+  if (!saved?.is_valid_job) return;
+  try {
+    const data = validateAndNormalizeData(saved);
+    const count = data.ai_tasks.length + data.human_tasks.length;
+    if (!Array.isArray(saved.weights) || saved.weights.length!==count ||
+        !saved.weights.every(pair=>Array.isArray(pair) && pair.length===2 &&
+          pair.every(x=>Number.isFinite(x) && x>=0 && x<=100))) return;
+    data.weights = saved.weights;
+    if (/^Q\d+$/.test(saved.reference)) data.reference = saved.reference;
+    if (saved.correctedTitle) data.correctedTitle = data.profession.normalized_title;
+    data._meta = {mode:'cache', providerLabel:'Предыдущий расчёт', fallbackReason:null};
+    return data;
+  } catch { return; }
+}
+
+function rememberProfile(query, data) {
+  if (analysisCache.size>=100) analysisCache.delete(analysisCache.keys().next().value);
+  analysisCache.set(query, structuredClone(data));
+  try {
+    const rows = sessionResults().filter(row=>row.query!==query);
+    rows.unshift({query,data,expires:Date.now()+3600000});
+    sessionStorage.setItem(sessionKey,JSON.stringify(rows.slice(0,10)));
+  } catch { /* Storage is optional. The in-memory result remains available. */ }
+}
 
 export class ApiError extends Error {
   constructor(message, code, status = null) {
@@ -1146,8 +1184,26 @@ function roleIndex(job) {
   return roles.findIndex(aliases=>aliases.includes(role));
 }
 
+function hasProfile(job) {
+  return !!referenceProfile(job) || roleIndex(job)!==-1;
+}
+
+function fromReference(job, profile) {
+  const {pay, title, industry, ai, human, forecast, skills} = profile;
+  const salary = pay.advertised.map(value=>Math.round(value*(100-pay.assumedTax)/100));
+  const result = decodeProfile({valid:true, title, industry, ai, human, forecast, skills, salary},
+    {...parseJob(title), grade:job.grade});
+  result.basis = 'profile';
+  result.salary.format = 'на руки за месяц · оценка';
+  result.salary.source = {...pay, advertised:[...pay.advertised]};
+  if (job.source.toLowerCase()===title.toLowerCase()) result.correctedTitle=title;
+  return result;
+}
+
 function analyzeOffline(query, allowSector = false) {
   const job=parseJob(query);
+  const matchedProfile=referenceProfile(job);
+  if (matchedProfile) return fromReference(job,matchedProfile);
   const detectedGrade=job.grade;
   const index=roleIndex(job);
   if (index!==-1) {
@@ -1482,14 +1538,15 @@ async function requestOnlineLLM(query, providerCfg, externalSignal, retry, timeo
 // Limit the whole operation, including retries. A transient parsing error or a
 // 502 is not evidence that the submitted title is invalid.
 async function analyzeOnline(job, provider, signal, onRetry) {
-  const deadline = Date.now() + 62000;
+  const haveProfile = hasProfile(job) && API_CONFIG.autoOfflineFallback;
+  const deadline = Date.now() + (haveProfile ? 16000 : 62000);
   let unconfirmed, reference;
   for (let attempt=0; attempt<3; attempt++) {
     if (signal?.aborted) throw new ApiError('Запрос отменён.', 'ABORTED');
     try {
       const result = await requestOnlineLLM(job.source, provider, signal, attempt,
         Math.min(API_CONFIG.timeoutMs, Math.max(1,deadline-Date.now())));
-      if (result.is_valid_job || roleIndex(job)!==-1) return result;
+      if (result.is_valid_job || haveProfile) return result;
       if (result.reference) reference = result.reference;
       if (unconfirmed || deadline-Date.now()<12000 || attempt===2) {
         if (reference) throw new ApiError('Нет данных по задачам подтверждённой профессии.', 'SCHEMA');
@@ -1500,9 +1557,8 @@ async function analyzeOnline(job, provider, signal, onRetry) {
       reference = e.reference || reference;
       if (reference) e.reference = reference;
       const transient = ['SCHEMA','PARSE','TIMEOUT'].includes(e.code) || [502,503,504].includes(e.status);
-      const haveProfile = roleIndex(job)!==-1 && API_CONFIG.autoOfflineFallback;
       if (!transient || signal?.aborted || deadline-Date.now()<12000 || attempt===2 ||
-          (haveProfile && (attempt>0 || deadline-Date.now()<52000))) throw e;
+          haveProfile) throw e;
       // Space retries and stop immediately when the user edits the search.
       if (e.status || e.code==='PARSE') await new Promise(resolve=>{
         const finish = () => {
@@ -1528,28 +1584,34 @@ export async function analyzeProfession(rawQuery, options = {}) {
   if (!job) throw new ApiError('Введите название профессии, например «Сварщик» или «Junior Frontend». Уберите вопросы и посторонние слова.', 'VALIDATION');
   const query=job.source.toLowerCase();
   if (externalSignal?.aborted) throw new ApiError('Запрос отменён.', 'ABORTED');
-  const cached = analysisCache.get(query);
+  const cached = analysisCache.get(query) || restoreProfile(query);
   if (!sectorOnly && !bypassCache && cached) return structuredClone(cached);
 
   function offline(reason, allowSector=false) {
     const result = analyzeOffline(query, allowSector);
     result._meta = {
       mode:'offline', fallbackReason:reason,
-      providerLabel: result.basis==='sector' ? 'Общий пример по отрасли' : 'Автономно · профиль профессии',
+      providerLabel: result.basis==='sector' ? 'Общий пример по отрасли'
+        : result.salary.source ? 'Профиль профессии' : 'Автономно · профиль профессии',
     };
     return result;
   }
 
   if (API_CONFIG.forceOffline || sectorOnly) return offline(null,sectorOnly);
+  // A sourced profile can be shown without waiting for the remote service.
+  // Refresh always asks the model and can fall back to this same result.
+  if (!bypassCache && API_CONFIG.autoOfflineFallback && referenceProfile(job))
+    return offline(null);
   const provider = API_PROVIDERS[API_CONFIG.provider] || API_PROVIDERS.vireonix;
   try {
     const result = await analyzeOnline(job, provider, externalSignal, options.onRetry);
-    if (!result.is_valid_job && roleIndex(job)!==-1 && API_CONFIG.autoOfflineFallback)
+    if (!result.is_valid_job && cached && API_CONFIG.autoOfflineFallback)
+      throw new ApiError('Модель не подтвердила предыдущий результат.', 'SCHEMA');
+    if (!result.is_valid_job && hasProfile(job) && API_CONFIG.autoOfflineFallback)
       return offline('Модель не подтвердила название. Найден точный профиль.');
     result._meta = {mode:'online',providerLabel:'ИИ: ' + provider.label,fallbackReason:null};
     if (result.is_valid_job) {
-      if (analysisCache.size>=100) analysisCache.delete(analysisCache.keys().next().value);
-      analysisCache.set(query, structuredClone(result));
+      rememberProfile(query,result);
     }
     return result;
   } catch (error) {
@@ -1581,4 +1643,5 @@ export async function analyzeProfession(rawQuery, options = {}) {
 
 export function clearAnalysisCache() {
   analysisCache.clear();
+  try { sessionStorage.removeItem(sessionKey); } catch {}
 }

@@ -105,6 +105,7 @@
               </button>
             </div>
 
+            <p id="refresh-message" class="task-meta" role="status" hidden></p>
             <div class="metrics-grid">
               <!-- Зарплатная вилка -->
               <div class="metric-box">
@@ -126,6 +127,10 @@
                     <strong id="salary-max" class="salary-tier__value"></strong>
                   </div>
                 </div>
+                <details id="salary-source" class="task-meta" hidden>
+                  <summary>Откуда взялись суммы</summary>
+                  <p></p>
+                </details>
               </div>
 
               <!-- Индекс риска замены -->
@@ -240,7 +245,7 @@
             <article class="data-step">
               <span class="pill-tag">1. Запрос</span>
               <h3 class="data-step__title">Профессия и уровень</h3>
-              <p class="data-step__text">Сайт проверяет название, частые опечатки и уровень опыта. Для уточнения термина он может отправить название профессии в Wikidata. Запрос на анализ обрабатывает Vireonix AI. Не вводите личные данные.</p>
+              <p class="data-step__text">Сайт проверяет название, частые опечатки и уровень опыта. Для уточнения термина он может отправить название профессии в Wikidata. Онлайн-запросы обрабатывает Vireonix AI. Не вводите личные данные.</p>
             </article>
 
             <article class="data-step">
@@ -252,7 +257,7 @@
             <article class="data-step">
               <span class="pill-tag">3. Источник</span>
               <h3 class="data-step__title">Откуда берутся цифры</h3>
-              <p class="data-step__text">Зарплаты и прогнозы оценивает модель. При сбое сайт ищет готовый профиль по названию профессии. Общий пример по отрасли можно открыть отдельно. Если оценки зарплаты нет, сумму можно ввести в калькуляторе.</p>
+              <p class="data-step__text">Профиль с источником зарплаты открывается сразу. Его можно уточнить с помощью ИИ. Для остальных профессий сайт запрашивает оценку модели. При сбое он ищет предыдущий расчёт в этой вкладке или готовый профиль. Отраслевые примеры открываются отдельно.</p>
             </article>
           </div>
         </section>

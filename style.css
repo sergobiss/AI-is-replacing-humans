@@ -1132,3 +1132,9 @@ input {
   .results-section { scroll-margin-top: 104px; }
 }
 #job-input { scroll-margin-top: 132px; }
+
+#refresh-message { margin-bottom: 16px; }
+#salary-source, #estimate-note p + details { margin-top: 10px; }
+#salary-source summary, #estimate-note summary { cursor: pointer; }
+#salary-source p { margin-top: 6px; line-height: 1.5; }
+#salary-source a { text-decoration: underline; text-underline-offset: 2px; }

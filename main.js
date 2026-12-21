@@ -45,6 +45,8 @@ const dom = {
   searchInput: document.getElementById('job-input'),
   submitBtn: document.getElementById('search-submit'),
   refreshBtn: document.getElementById('refresh-btn'),
+  refreshMessage: document.getElementById('refresh-message'),
+  salarySource: document.getElementById('salary-source'),
   exampleChipsContainer: document.getElementById('example-chips'),
 
   loadingSection: document.getElementById('loading-state'),
@@ -99,17 +101,24 @@ function stopLoadingMessages() {
 function setUIState(mode, errorPayload = null) {
   stopLoadingMessages();
 
+  const isRefreshing = mode === 'refreshing';
   const isLoading = mode === 'loading';
   const isError = mode === 'error';
   const isResults = mode === 'results';
 
   dom.loadingSection.hidden = !isLoading;
   dom.errorSection.hidden = !isError;
-  dom.resultsSection.hidden = !isResults;
+  dom.resultsSection.hidden = !(isResults || isRefreshing);
 
-  dom.submitBtn.disabled = isLoading;
-  if (dom.refreshBtn) dom.refreshBtn.disabled = isLoading;
-  dom.searchForm.setAttribute('aria-busy', String(isLoading));
+  const busy = isLoading || isRefreshing;
+  dom.submitBtn.disabled = busy;
+  dom.refreshBtn.disabled = busy;
+  dom.searchForm.setAttribute('aria-busy', String(busy));
+  dom.resultsSection.setAttribute('aria-busy', String(isRefreshing));
+  if (isRefreshing) {
+    dom.refreshMessage.hidden = false;
+    dom.refreshMessage.textContent = 'Запрашиваем оценку ИИ. Пока можно пользоваться текущим расчётом.';
+  }
 
   if (isLoading) {
     let step = 0;
@@ -158,10 +167,35 @@ function renderOverviewAndMetrics(data) {
       meta.mode === 'online' ? 'source-badge--online' : 'source-badge--offline'
     }`;
     dom.sourceBadge.title = meta.fallbackReason ||
-      (meta.mode === 'online' ? 'Ответ модели' : 'Учебный пример из базы сайта');
+      (meta.mode === 'online' ? 'Ответ модели'
+        : meta.mode === 'cache' ? 'Последний успешный расчёт в этой вкладке' : 'Учебный пример из базы сайта');
   }
 
+  dom.refreshBtn.textContent = salary.source ? 'Уточнить с ИИ' : 'Обновить расчёт';
+  dom.refreshBtn.title = 'Запросить новую оценку у ИИ';
+  dom.refreshMessage.hidden = !meta?.fallbackReason;
+  dom.refreshMessage.textContent = !meta?.fallbackReason ? '' :
+    meta.mode === 'cache' ? 'Обновить оценку не удалось. Показан предыдущий расчёт для этой профессии.'
+      : 'ИИ не вернул новую оценку. Показан готовый профиль профессии.';
+
   dom.salaryMin.closest('.salary-tiers').hidden = !salary.median;
+  dom.salaryMin.previousElementSibling.textContent = salary.source ? '25-й процентиль' : 'Минимум';
+  dom.salaryMax.previousElementSibling.textContent = salary.source ? '75-й процентиль' : 'Максимум';
+  dom.salarySource.hidden = !salary.source;
+  dom.salarySource.open = false;
+  const sourceNote = dom.salarySource.querySelector('p');
+  sourceNote.replaceChildren();
+  if (salary.source) {
+    const {advertised, source, date, url, assumedTax} = salary.source;
+    const link = createEl('a', '', source);
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    sourceNote.append('По вакансиям ',link,' на ' + date + ' медиана — ' + formatRub(advertised[1]) +
+      '. Половина предложений — от ' + formatRub(advertised[0]) + ' до ' + formatRub(advertised[2]) +
+      '. Для примера считаем суммы начисленными и вычитаем ' + assumedTax +
+      '%. Регион, звание и надбавки могут изменить доход.');
+  }
   dom.salaryMin.textContent = salary.min ? formatRub(salary.min) : '';
   dom.salaryMedian.textContent = salary.median ? formatRub(salary.median) : '';
   dom.salaryMax.textContent = salary.max ? formatRub(salary.max) : '';
@@ -182,6 +216,8 @@ function renderOverviewAndMetrics(data) {
   const note = document.getElementById('estimate-note');
   note.replaceChildren();
   if (data.weights) {
+    if (salary.source) note.append(createEl('p','task-meta',
+      'Для расчёта взяли условную смену. Индекс показывает, какую долю рабочего времени мог бы сэкономить ИИ.'));
     const details = createEl('details','');
     details.append(createEl('summary','', 'Как рассчитан индекс ' + risk + '%'));
     const tasks = [...data.ai_tasks,...data.human_tasks];
@@ -342,10 +378,11 @@ async function runAnalysis(query, { bypassCache = false, sectorOnly = false } = 
 
   const controller = new AbortController();
   state.activeController = controller;
+  const refreshing = bypassCache && !dom.resultsSection.hidden && state.lastQuery === trimmed;
   state.lastQuery = trimmed;
   syncCalculatorLinks();
 
-  setUIState('loading');
+  setUIState(refreshing ? 'refreshing' : 'loading');
 
   try {
     const data = await analyzeProfession(trimmed, {
@@ -354,7 +391,8 @@ async function runAnalysis(query, { bypassCache = false, sectorOnly = false } = 
       onRetry() {
         if (controller.signal.aborted) return;
         stopLoadingMessages();
-        dom.loadingText.textContent = 'Уточняем специальность и проверяем задачи повторно…';
+        const status = refreshing ? dom.refreshMessage : dom.loadingText;
+        status.textContent = 'Уточняем специальность и проверяем задачи повторно…';
       },
     });
 
